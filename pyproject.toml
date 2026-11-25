@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ctxsplice"
+version = "0.1.0a1"
+description = "Offline, branch-preserving AI conversation migration toolkit"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+classifiers = ["Development Status :: 2 - Pre-Alpha", "Programming Language :: Python :: 3"]
+dependencies = []
+
+[project.urls]
+Repository = "https://github.com/himanshuk-dev/ctxsplice"
+Issues = "https://github.com/himanshuk-dev/ctxsplice/issues"
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "build>=1"]
+
+[project.scripts]
+ctxsplice = "ctxsplice.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
