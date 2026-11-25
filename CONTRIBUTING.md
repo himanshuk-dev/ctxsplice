@@ -10,6 +10,5 @@ outputs and adapter compatibility limits. Real platform validation must record
 version and methodology without publishing private data. Do not promote a
 provisional adapter to supported based on synthetic fixtures alone.
 
-The repository is https://github.com/himanshuk-dev/ctxsplice. CI runs tests and
-checks packaging; it never publishes packages. Trademark clearance and a release
-process remain future work.
+CI runs tests and packaging checks across Python 3.11–3.14. Package releases
+are managed separately from CI.

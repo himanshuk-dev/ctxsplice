@@ -1,92 +1,184 @@
 # CtxSplice
 
-A standalone, offline Python CLI for preparing AI conversation migrations.
-Repository: [himanshuk-dev/ctxsplice](https://github.com/himanshuk-dev/ctxsplice).
-Name screening is preliminary; trademark clearance has not been established.
-Pre-alpha: **ChatGPT and Open WebUI compatibility is provisional and tested only
-with synthetic data. No real export or installed target has been validated.**
+**Move your AI history. Keep your context.**
 
-This package has no dependency on HomeAI, no network client, no live import command,
-and no automatic publication or commit behavior. It does not access accounts.
+CtxSplice is an offline Python CLI for converting AI conversation exports into
+portable JSON and Markdown. Preserve conversation branches and provenance, remove
+duplicates, apply privacy filters, and organize conversations with explicit project
+mappings—all on your own machine.
 
-## Install and try
+## Features
 
-Requires Python 3.11 or later. From this directory:
+- Read JSON exports or ZIP archives without extracting files to disk.
+- Preserve alternative replies, parent links, structural nodes, and the active branch.
+- Keep source identifiers and provenance alongside normalized conversations.
+- Deduplicate conversations deterministically before applying privacy filters.
+- Redact matching text and exclude selected conversations or projects.
+- Preview migration counts with a dry run before writing local files.
+- Export Markdown and a platform-independent JSON archive.
+
+## Compatibility
+
+CtxSplice is **pre-alpha**. The ChatGPT source adapter and experimental Open WebUI
+output are tested against synthetic fixtures. Compatibility with real ChatGPT
+exports and installed Open WebUI versions has not yet been validated.
+
+Markdown and canonical JSON are the primary outputs. Open WebUI output is a
+candidate format for development and validation, **not a supported import format**.
+See the [compatibility guide](docs/compatibility.md) for supported shapes and limits.
+
+## Installation
+
+Requires **Python 3.11 or later**. Install from source:
 
 ```sh
+git clone https://github.com/himanshuk-dev/ctxsplice.git
+cd ctxsplice
 python3 -m venv .venv
 . .venv/bin/activate
-python -m pip install -e '.[dev]'
+python -m pip install .
+```
+
+On Windows, activate the environment with `.venv\Scripts\Activate.ps1` in PowerShell.
+
+## Quick start
+
+Try the included synthetic example:
+
+```sh
 ctxsplice tests/fixtures/chatgpt-synthetic.json --dry-run
-# Explicitly opt in to local artifact creation; output must not already exist.
+```
+
+Create local artifacts using the example project mapping:
+
+```sh
 ctxsplice tests/fixtures/chatgpt-synthetic.json \
-  --project-map examples/project-map.json --write --output ./output
+  --project-map examples/project-map.json \
+  --write --output ./output
+```
+
+The output directory must be new and its parent must already exist. Existing
+output directories are never overwritten.
+
+For your own local export, preview it first:
+
+```sh
+ctxsplice /path/to/conversations.json --dry-run
+# ZIP input is also accepted:
+ctxsplice /path/to/export.zip --dry-run
+```
+
+Dry run is the default. It writes nothing, even when `--output` is supplied, and
+prints aggregate counts for duplicates, exclusions, redactions, and unmapped chats.
+Reports and errors omit source text, titles, paths, and raw identifiers.
+Use `ctxsplice --help` for all options. Exit codes are `0` for success and `2` for
+validation or I/O errors.
+
+## Output files
+
+| File | Contents |
+| --- | --- |
+| `canonical.json` | Versioned archive with every graph node, branch links, active node, timestamps, projects, and provenance |
+| `markdown/*.md` | One document per conversation, including alternative branches and parent links |
+| `report.json` | Migration counts, warnings, and compatibility status |
+| `openwebui-candidate.json` | Experimental output, generated only with `--destination openwebui-candidate` |
+
+The experimental destination also writes the canonical archive, Markdown, and
+report. Project mappings and provenance remain in the canonical archive; they are
+not transferred into the Open WebUI candidate.
+
+## Project mapping
+
+Use `--project-map` to choose how conversations are organized. CtxSplice does not
+infer project membership.
+
+```json
+{
+  "projects": {
+    "garden": "Example Garden"
+  },
+  "source_projects": {
+    "source-garden": "garden"
+  },
+  "conversations": {
+    "synthetic-chat-1": "garden"
+  }
+}
+```
+
+`projects` defines local project IDs and names. `source_projects` maps source
+project IDs to those local IDs. `conversations` overrides routing for individual
+source conversation IDs. An explicit `null` override leaves a conversation
+unmapped. Unknown destination IDs fail validation.
+
+Unmapped conversations are retained and counted. Mapping records organization in
+the canonical archive; it does not create folders or projects in another platform.
+Source `project_id` parsing remains provisional, and missing associations stay unknown.
+
+## Privacy controls
+
+Default rules redact email-like strings, `sk-` tokens, and simple password, API key,
+and token assignments in titles, message text, and project names.
+
+Customize filtering with the [example policy](examples/privacy-policy.json):
+
+```sh
+ctxsplice /path/to/conversations.json \
+  --privacy-policy examples/privacy-policy.json --dry-run
+```
+
+- `patterns` supplies regular expressions and **replaces the default patterns**.
+- `exclude_conversations` excludes whole conversations by source ID.
+- `exclude_projects` excludes whole source projects by source project ID.
+
+Exclusions run before deduplication. Use trusted local regex configuration;
+poorly designed expressions can be slow.
+
+**Redaction does not guarantee anonymization.** Source and project IDs, roles,
+timestamps, branch IDs, and provenance are retained and may identify people.
+Input hashes can link records to original data. Review every output before sharing
+or transferring it. Attachments are not migrated, although textual references may
+remain. All bundled examples and fixtures are synthetic.
+
+## Input handling and limits
+
+JSON input is limited to 32 MiB. ZIP input must contain exactly one
+`conversations.json`. The reader checks member paths, duplicates, symlinks,
+encryption, compression ratios, member counts, and declared expansion sizes.
+Duplicate JSON keys, non-finite numbers, dangling parent links, and cycles are rejected.
+
+Unknown metadata and non-text content are not preserved. Keep an untouched original
+export separately. CtxSplice prepares local artifacts and does not connect to
+platform accounts or perform live imports.
+
+On POSIX systems, new output files use permissions `0600` and directories `0700`.
+Use a private output location. Interrupted writes may leave staging files or partial
+output; see [security guidance](SECURITY.md).
+
+## Deduplication
+
+Deduplication is conservative and applies within one input bundle. Conversations
+must agree on node IDs, graph structure, text, roles, timestamps, structural flags,
+active node, source project, and target mapping. Titles and source conversation IDs
+do not define identity; provenance is merged for duplicates.
+
+Filtering runs after deduplication so different conversations are not merged when
+redaction produces identical text. Output IDs derive from pre-redaction identity.
+The same input and configuration produce deterministic artifacts. Existing target
+history is not inspected or deduplicated.
+
+## Development
+
+```sh
+python -m pip install -e '.[dev]'
 python -m pytest
 python -m build
 ```
 
-Without installation, `PYTHONPATH=src python3 -m ctxsplice ...` also works.
-Dry run is the default, writes nothing (even with `--output`), and prints aggregate
-counts and fixed warnings. Exit codes: 0 success, 2 validation or I/O error.
-No source text, titles, paths, or raw identifiers appear in reports or errors.
+CI checks Python 3.11–3.14, tests, package builds, and the CLI dry run.
+See [Contributing](CONTRIBUTING.md) and the [architecture guide](docs/architecture.md)
+for adapter contracts and development guidance.
 
-## Outputs
+## License
 
-* `canonical.json`: versioned canonical archive containing all graph nodes,
-  structural roots, alternate branches, active node, timestamps and provenance.
-* `markdown/*.md`: one document per conversation with every node and parent link.
-* `report.json`: counts of duplicates, exclusions, redactions and unmapped chats.
-* With `--destination openwebui-candidate`: `openwebui-candidate.json`, an
-  **experimental candidate artifact**, not a supported import format. Markdown and
-  canonical files still accompany it; project mappings remain canonical only.
-
-New files use private permissions (0600) and directories 0700 on POSIX systems.
-The CLI stages output, refuses existing destinations, and cleans failed writes.
-An interrupted process may leave a staging directory or partial output; do not
-use a shared or untrusted output parent. Outputs may contain sensitive data.
-
-## Project mapping
-
-No inferred project classification. Supply `--project-map examples/project-map.json`.
-`projects` maps local project IDs to names. `source_projects` maps source project
-IDs to local IDs. `conversations` overrides routing for individual source chat IDs.
-An explicit JSON `null` leaves a chat unmapped, including when a source-project
-mapping exists. Unknown target IDs fail validation. Unmapped chats are retained
-and counted; no projects or folders are created in a target platform.
-Source `project_id` parsing is provisional; absent fields remain unknown.
-
-## Privacy
-
-Default rules redact email-like strings, `sk-` tokens and simple password/API key/
-token assignments in titles, message text and project names. Use `--privacy-policy`
-to configure rules and exclusions; supplying `patterns` **replaces** defaults.
-Exclusions match source conversation IDs or source project IDs before deduplication.
-Regex rules are trusted local configuration: poorly designed patterns can be slow.
-
-This is pattern redaction, not a complete privacy boundary. **Opaque source IDs,
-project IDs, roles, timestamps, branch IDs and provenance are retained**, and may
-identify people. Input hashes can link records to original data. Unsupported
-metadata is not copied. Attachments are not migrated; their textual references
-may remain. Keep original exports protected. Inspect every output before sharing
-or moving it to another system. The included examples and fixtures are invented.
-
-## Safety and scope
-
-JSON reads are bounded at 32 MiB. ZIP files are never extracted: the reader selects
-exactly one `conversations.json`, checks member paths, duplicates, symlinks,
-encryption, compression ratio, member count and declared expansion size. Limits
-are intentionally conservative. Duplicate JSON keys, non-finite numbers, dangling
-parents and cycles fail closed. Unknown fields are ignored, not losslessly archived.
-Keep an untouched original export separately; this tool is not a backup replacement.
-
-Deduplication is deliberately conservative: identical node IDs, topology, text,
-roles, timestamps, structural flags, active node, source project and target mapping
-are required. Titles and source chat IDs do not define identity. Provenance is
-merged at conversation and message level. Different node IDs are not considered
-duplicates. Deduplication happens before redaction to avoid merging distinct
-conversations whose sensitive text redacts to the same value. Output IDs are
-SHA-256 digests of this pre-redaction identity, making repeated runs deterministic.
-Deduplication covers one input bundle per run, not previous destination state.
-
-See [architecture](docs/architecture.md), [compatibility](docs/compatibility.md),
-[contributing](CONTRIBUTING.md) and [security](SECURITY.md). MIT licensed.
+[MIT](LICENSE).
