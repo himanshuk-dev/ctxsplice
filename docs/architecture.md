@@ -1,0 +1,46 @@
+# Architecture and extension contract
+
+```text
+bounded JSON/ZIP reader
+        |
+source adapter -> canonical graph -> exclusions + explicit mapping + dedup
+                                              |
+                                       text privacy filtering
+                                              |
+                                  destination renderers + report
+                                              |
+                                  opt-in local artifact writer
+```
+
+`SourceAdapter.parse(data, artifact_sha256)` returns an `Archive` and content-free
+warnings. The provisional ChatGPT adapter supports a top-level array with mapping
+nodes and text content parts. Adapter errors must be `BridgeError` with static,
+content-free messages. Each accepted conversation must pass graph validation.
+`DestinationAdapter.render(archive)` returns relative filenames and UTF-8 content;
+only built-in trusted adapters are wired into the CLI. No dynamic plugin loading.
+
+Canonical schema version 1 uses dataclasses: Archive, Project, Conversation,
+Message, Provenance. Parent links are authoritative, including message-less
+structural nodes; children are derived. Conversation.current_node marks the active
+branch but never limits retained nodes. Text parts are joined with newlines;
+non-text parts are omitted with a warning. No attachments, original metadata,
+project instructions, files or personal memories are claimed to migrate.
+
+Provenance records adapter name, hash of the selected raw JSON payload, original
+record index and source conversation ID. Node IDs preserve source graph identity.
+ZIP repackaging does not change the payload hash. Output IDs use graph digests.
+Source ordering is resolved by source ID and graph fingerprint; graph nodes and
+JSON object keys are sorted. Duplicate winner titles are taken from the first
+record in this stable order; original record positions remain in provenance.
+Identical input/configuration yields identical artifact bytes and reports, except
+that dry-run status differs from a write run.
+
+The pipeline deep-copies input and does not mutate adapter-owned data. Privacy
+exclusions remove whole conversations, avoiding dangling branch links. Text
+redaction preserves topology. Dedup is exact, conservative and within-run only.
+No fuzzy matching or inferred routing is performed.
+
+To add an adapter, implement the protocol, add synthetic contract fixtures and
+negative tests, document losses and validation status, and explicitly register it
+in the CLI. Canonical JSON currently serves as an output/audit format, not an
+accepted input adapter; changes need a schema version and migration policy.

@@ -1,0 +1,9 @@
+{
+  "patterns": [
+    "(?i)\\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}\\b",
+    "\\bsk-[A-Za-z0-9_-]{12,}\\b",
+    "(?i)\\b(?:password|api[_-]?key|token)\\s*[:=]\\s*[^\\s,;]+"
+  ],
+  "exclude_conversations": [],
+  "exclude_projects": []
+}

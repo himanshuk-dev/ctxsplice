@@ -1,0 +1,233 @@
+import copy
+import json
+from pathlib import Path
+import stat
+from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
+
+import pytest
+
+from ctxsplice.adapters.chatgpt import ChatGPTSource
+from ctxsplice.adapters.markdown import MarkdownDestination
+from ctxsplice.adapters.openwebui import OpenWebUICandidate
+from ctxsplice.cli import main
+from ctxsplice.ingestion import load_json_bytes, read_export
+from ctxsplice.models import BridgeError
+from ctxsplice.pipeline import process, validate_mapping
+from ctxsplice.privacy import PrivacyPolicy
+
+FIXTURE = Path(__file__).parent / 'fixtures/chatgpt-synthetic.json'
+
+
+@pytest.fixture
+def records():
+    return json.loads(FIXTURE.read_text())
+
+
+def parse(records):
+    return ChatGPTSource().parse(records, '0' * 64)[0]
+
+
+def test_branches_and_structural_root(records):
+    c = parse(records).conversations[0]
+    assert len(c.messages) == 4
+    assert c.current_node == 'b'
+    assert {m.id for m in c.messages if m.parent_id == 'u'} == {'a', 'b'}
+    assert next(m for m in c.messages if m.id == 'root').structural
+    assert all(m.provenance[0].source_id == c.id for m in c.messages)
+
+
+@pytest.mark.parametrize('kind', ['cycle', 'dangling', 'current', 'badmessage', 'timestamp'])
+def test_malformed_graphs_fail(records, kind):
+    c = records[0]
+    if kind == 'cycle':
+        c['mapping']['root']['parent'] = 'b'
+    elif kind == 'dangling':
+        c['mapping']['b']['parent'] = 'missing'
+    elif kind == 'current':
+        c['current_node'] = 'missing'
+    elif kind == 'badmessage':
+        c['mapping']['b']['message'] = 42
+    else:
+        c['mapping']['b']['message']['create_time'] = float('inf')
+    with pytest.raises(BridgeError):
+        parse(records)
+
+
+def test_nontext_warns(records):
+    records[0]['mapping']['u']['message']['content']['parts'].append({'image': 'not-migrated'})
+    archive, warnings = ChatGPTSource().parse(records, '0' * 64)
+    assert len(warnings) == 1
+    assert 'not-migrated' not in archive.conversations[0].messages[-1].text
+
+
+def test_dedup_provenance_and_nonmutation(records):
+    records.append(copy.deepcopy(records[0]))
+    records[1]['id'] = 'duplicate'
+    archive = parse(records)
+    result, report = process(archive, PrivacyPolicy(), {})
+    assert report['duplicates'] == 1
+    assert len(result.conversations) == 1
+    assert len(result.conversations[0].provenance) == 2
+    assert all(len(m.provenance) == 2 for m in result.conversations[0].messages)
+    assert 'gardener@example.invalid' in next(m.text for m in archive.conversations[0].messages if m.id == 'u')
+    assert 'gardener@example.invalid' not in json.dumps(result.to_dict())
+
+
+def test_dedup_does_not_merge_redaction_collisions(records):
+    records.append(copy.deepcopy(records[0]))
+    records[1]['mapping']['u']['message']['content']['parts'] = ['Email other@example.invalid. How should I grow herbs?']
+    result, report = process(parse(records), PrivacyPolicy(), {})
+    assert report['duplicates'] == 0
+    assert len({c.id for c in result.conversations}) == 2
+    assert len(MarkdownDestination().render(result)) == 2
+
+
+def test_mapping_override_and_null(records):
+    mapping = {'projects': {'p': 'Garden'}, 'source_projects': {'source-garden': 'p'}}
+    result, report = process(parse(records), PrivacyPolicy(), mapping)
+    assert result.conversations[0].project_id == 'p'
+    mapping['conversations'] = {'synthetic-chat-1': None}
+    result, report = process(parse(records), PrivacyPolicy(), mapping)
+    assert result.conversations[0].project_id is None
+    assert report['unmapped'] == 1
+
+
+def test_distinct_project_routing_prevents_dedup(records):
+    records.append(copy.deepcopy(records[0]))
+    records[1]['id'] = 'second'
+    result, report = process(parse(records), PrivacyPolicy(), {
+        'projects': {'p': 'Garden'}, 'conversations': {'second': 'p'}})
+    assert report['duplicates'] == 0
+    assert len(result.conversations) == 2
+
+
+@pytest.mark.parametrize('mapping', [{'projects': []}, {'source_projects': {'s': 'missing'}}, {'typo': {}}, {'conversations': {'x': []}}])
+def test_invalid_mapping(mapping):
+    with pytest.raises(BridgeError):
+        validate_mapping(mapping)
+
+
+def test_privacy_exclusions(records):
+    for policy in [PrivacyPolicy(exclude_conversations=['synthetic-chat-1']),
+                   PrivacyPolicy(exclude_projects=['source-garden'])]:
+        archive, report = process(parse(records), policy, {})
+        assert archive.conversations == []
+        assert report['excluded'] == 1
+
+
+def test_privacy_custom_and_defaults():
+    text, count = PrivacyPolicy().redact('password=hunter2 sk-abcdefghijklmnop user@example.invalid')
+    assert count == 3
+    assert text.count('[REDACTED]') == 3
+    assert PrivacyPolicy.from_dict({'patterns': ['SECRET']}).redact('SECRET')[0] == '[REDACTED]'
+    with pytest.raises(BridgeError):
+        PrivacyPolicy.from_dict({'patterns': ['[']})
+    with pytest.raises(BridgeError):
+        PrivacyPolicy.from_dict({'unknown': []})
+
+
+@pytest.mark.parametrize('raw', [b'{"a":1,"a":2}', b'[NaN]', b'[1e999]', b'\xff', b'{'])
+def test_bad_json(raw):
+    with pytest.raises(BridgeError):
+        load_json_bytes(raw)
+
+
+def test_zip_roundtrip(tmp_path):
+    path = tmp_path / 'export.zip'
+    with ZipFile(path, 'w') as z:
+        z.writestr('export/conversations.json', FIXTURE.read_bytes())
+        z.writestr('unrelated.txt', 'not extracted')
+    assert read_export(path) == read_export(FIXTURE)
+    assert not (tmp_path / 'export').exists()
+
+
+@pytest.mark.parametrize('name', ['../evil', '/evil', 'C:/evil', 'folder\\evil'])
+def test_unsafe_zip_paths(tmp_path, name):
+    path = tmp_path / 'bad.zip'
+    with ZipFile(path, 'w') as z:
+        z.writestr('conversations.json', '[]')
+        z.writestr(name, 'payload')
+    with pytest.raises(BridgeError):
+        read_export(path)
+
+
+def test_zip_symlink(tmp_path):
+    path = tmp_path / 'bad.zip'
+    with ZipFile(path, 'w') as z:
+        z.writestr('conversations.json', '[]')
+        info = ZipInfo('link')
+        info.create_system = 3
+        info.external_attr = (stat.S_IFLNK | 0o777) << 16
+        z.writestr(info, 'target')
+    with pytest.raises(BridgeError):
+        read_export(path)
+
+
+def test_zip_ambiguous_and_bomb(tmp_path):
+    path = tmp_path / 'bad.zip'
+    with ZipFile(path, 'w') as z:
+        z.writestr('a/conversations.json', '[]')
+        z.writestr('b/conversations.json', '[]')
+    with pytest.raises(BridgeError):
+        read_export(path)
+    with ZipFile(path, 'w', compression=ZIP_DEFLATED) as z:
+        z.writestr('conversations.json', ' ' * 100000)
+    with pytest.raises(BridgeError):
+        read_export(path)
+
+
+def test_candidate_preserves_all_nodes(records):
+    archive, _ = process(parse(records), PrivacyPolicy(), {})
+    output = OpenWebUICandidate().render(archive)
+    history = json.loads(output['openwebui-candidate.json'])[0]['chat']['history']
+    assert history['currentId'] == 'b'
+    assert history['messages']['u']['childrenIds'] == ['a', 'b']
+    assert len(history['messages']) == 4
+
+
+def test_dry_run_writes_nothing(tmp_path, capsys):
+    output = tmp_path / 'out'
+    assert main([str(FIXTURE), '--output', str(output)]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report['dry_run'] is True
+    assert report['redactions'] == 1
+    assert list(tmp_path.iterdir()) == []
+    assert 'gardener' not in json.dumps(report)
+
+
+def test_write_deterministic_private_and_no_overwrite(tmp_path, capsys):
+    first, second = tmp_path / 'first', tmp_path / 'second'
+    for dest in (first, second):
+        assert main([str(FIXTURE), '--write', '--output', str(dest), '--destination', 'openwebui-candidate']) == 0
+        capsys.readouterr()
+    a = {str(p.relative_to(first)): p.read_bytes() for p in first.rglob('*') if p.is_file()}
+    b = {str(p.relative_to(second)): p.read_bytes() for p in second.rglob('*') if p.is_file()}
+    assert a == b
+    assert 'canonical.json' in a and 'report.json' in a
+    assert all(p.stat().st_mode & 0o077 == 0 for p in first.rglob('*'))
+    assert main([str(FIXTURE), '--write', '--output', str(first)]) == 2
+    assert a == {str(p.relative_to(first)): p.read_bytes() for p in first.rglob('*') if p.is_file()}
+
+
+def test_content_free_error(tmp_path, capsys):
+    secret = tmp_path / 'sensitive-name.json'
+    secret.write_text('{"sensitive-content":')
+    assert main([str(secret)]) == 2
+    result = capsys.readouterr()
+    assert 'sensitive' not in result.err
+    assert 'Traceback' not in result.err
+
+
+def test_write_requires_output(capsys):
+    assert main([str(FIXTURE), '--write']) == 2
+    assert '--output' in capsys.readouterr().err
+
+
+def test_markdown_keeps_untrusted_markup_inert(records):
+    records[0]['title'] = '![tracking](https://example.invalid/image)\n<script>bad</script>'
+    records[0]['mapping']['a']['message']['content']['parts'] = ['<script>bad</script>\n# heading']
+    archive, _ = process(parse(records), PrivacyPolicy(), {})
+    text = next(iter(MarkdownDestination().render(archive).values()))
+    assert '\n    ![tracking]' in text
+    assert '\n<script>' not in text
+    assert '\n# heading' not in text

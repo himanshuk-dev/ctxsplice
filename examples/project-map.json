@@ -1,0 +1,9 @@
+{
+  "projects": {
+    "garden": "Example Garden"
+  },
+  "source_projects": {
+    "source-garden": "garden"
+  },
+  "conversations": {}
+}
