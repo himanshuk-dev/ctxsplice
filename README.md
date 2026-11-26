@@ -160,7 +160,11 @@ The studio groups conversations by exported source project reference and support
 project filtering, title search, and pagination. It does not limit the preview to
 the first 100 conversations. When project names are absent, numbered labels such
 as “Source project 01” are used rather than inferred names. Select a source project
-to see its exported ID for explicit mapping. Mapping supplies destination names;
+to see its exported ID for explicit mapping. In advanced settings, **Load project
+map** reads a local JSON mapping file; preview again to apply it. Mapped names
+appear in both the project selector and conversation table. A source group split
+across different destinations keeps its numbered selector label to avoid implying
+one destination name. Mapping supplies destination names;
 unmapped source associations remain preserved in `canonical.json`.
 
 “No exported project association” means no link was found in the supported fields;
