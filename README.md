@@ -2,10 +2,13 @@
 
 **Move your AI history. Keep your context.**
 
-CtxSplice is an offline Python CLI for converting AI conversation exports into
+CtxSplice is an offline migration toolkit with a local browser UI and Python CLI.
+Convert AI conversation exports into
 portable JSON and Markdown. Preserve conversation branches and provenance, remove
 duplicates, apply privacy filters, and organize conversations with explicit project
 mappings—all on your own machine.
+
+![CtxSplice migration studio](docs/images/studio-desktop.jpg)
 
 ## Features
 
@@ -40,6 +43,31 @@ python -m pip install .
 ```
 
 On Windows, activate the environment with `.venv\Scripts\Activate.ps1` in PowerShell.
+
+## Local UI
+
+Launch the migration studio in your browser:
+
+```sh
+ctxsplice-ui
+```
+
+Open **http://127.0.0.1:8765** on the same computer. Choose a ZIP or JSON export,
+configure privacy and project mapping, preview the results, and download a ZIP
+containing Markdown, canonical JSON, and a report. Try the included synthetic
+sample to explore the workflow without using your own data.
+
+The responsive UI runs locally with no external assets, accounts, or telemetry.
+Uploads are processed through a private temporary file that is removed after
+parsing. The prepared output ZIP stays in server memory until you remove the file,
+preview another archive, or stop the server with Ctrl+C. It is saved only when you
+choose Download; your browser controls the save location. UI reports use
+`dry_run: true` because previews do not write an output directory.
+
+Use `ctxsplice-ui --port 8766` if the default port is occupied. This is a
+single-user local studio: use one active tab and do not expose or proxy it to a
+network. Refreshing the browser does not clear server memory; remove the selected
+file or stop the server to discard a session.
 
 ## Quick start
 

@@ -44,3 +44,13 @@ To add an adapter, implement the protocol, add synthetic contract fixtures and
 negative tests, document losses and validation status, and explicitly register it
 in the CLI. Canonical JSON currently serves as an output/audit format, not an
 accepted input adapter; changes need a schema version and migration policy.
+
+## Browser studio
+
+`ctxsplice.ui` serves bundled HTML/CSS/JavaScript and a small loopback HTTP API
+using the Python standard library. `POST /api/preview` passes a bounded upload to
+the existing reader, source adapter, and processing pipeline, then renders an
+in-memory ZIP. `GET /api/download` returns that ZIP; `POST /api/reset` drops it.
+The API requires the per-launch token injected into the local page. There is no
+persistent database, user account, network integration, or frontend build step.
+All displayed archive-derived strings are inserted using `textContent`.

@@ -13,3 +13,19 @@ Text privacy filtering cannot establish anonymization or remove every secret.
 No public security contact is configured yet. Before publishing, maintainers must
 configure a private disclosure channel. Do not file an issue containing exploit
 payloads with private data, credentials or personal information.
+
+## Local studio
+
+`ctxsplice-ui` binds exclusively to IPv4 loopback (`127.0.0.1`). It validates the
+Host and Origin headers and requires a random per-launch token for API access.
+Static assets are bundled locally; a content security policy blocks external
+scripts, frames, and connections. Request logs are disabled. Treat this as a
+single-user local tool, not a hosted or multi-user service. Do not reverse-proxy
+or expose it to other devices. Other processes under your OS account are trusted.
+
+Uploads temporarily occupy a private temporary directory during parsing. Output
+ZIPs and parsed summaries are held in process memory; removing the file, making a
+new preview, or stopping the server discards the previous prepared ZIP. Browser
+memory and downloaded files follow normal browser/OS behavior. API uploads enforce
+the same JSON and ZIP limits as the CLI. Large archives can still consume substantial
+memory; custom regex rules are trusted local configuration.
