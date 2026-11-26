@@ -9,11 +9,12 @@
 | Installed target import, persistence, permissions | Not performed | Unvalidated |
 
 There is no claim of compatibility with any installed Open WebUI version. The
-candidate retains parent/children/current-node history, but deliberately does not
-invent account IDs, model assignments, folder APIs or project semantics. Structural
-roles and null timestamps may be rejected by a target. The canonical sidecar is
-the authoritative graph and provenance record; candidate artifacts omit project
-routing and provenance and may require a version-specific transformation.
+candidate retains user/assistant parent/children/current-node history. Structural
+and other-role nodes are omitted from candidates, with surviving nodes reconnected
+through their ancestors; canonical JSON and Markdown retain the complete graph.
+Names are included in metadata and an external project index. Optional explicit
+folder IDs refer to existing, writable destination folders; no folder creation is
+performed. The canonical sidecar remains the authoritative provenance record.
 
 Before using real data:
 
@@ -50,3 +51,13 @@ with conflicting references rejected. Project names are not inferred from titles
 message text, file names, or project IDs. The studio displays numbered source labels
 when names are unavailable; explicit mappings supply destination project names.
 No private exports or identifiers are included in the repository or tests.
+
+## Open WebUI folder behavior
+
+The official import documentation states that chat imports do not create folders
+or restore folder settings. Folder IDs are kept only when the target folder exists
+and is writable. Separate project candidate files and a named index support manual
+batch assignment. This behavior was checked against documentation; import,
+persistence, and user isolation have not been tested on an installed target.
+
+https://docs.openwebui.com/features/chat-conversations/data-controls/import-export/

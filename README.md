@@ -79,6 +79,54 @@ single-user local studio: use one active tab and do not expose or proxy it to a
 network. Refreshing the browser does not clear server memory; remove the selected
 file or stop the server to discard a session.
 
+## Choose what to export
+
+After previewing an archive, each conversation has an **Include** checkbox. Use:
+
+- **Select project-linked only** to replace the selection with conversations that
+  have an exported source project link, leaving other conversations out.
+- **Clear all**, then choose a source project and **Add filtered conversations** to
+  select a whole project. Repeat for additional projects.
+- Individual checkboxes to include or exclude specific conversations.
+- **Remove filtered conversations** to deselect every match, across all pages.
+
+Project and title filters only change the view; they do not change the download
+selection. The selected count and download button show what will be included.
+Selection persists across pagination and filters, and resets after a new preview.
+An empty selection cannot be downloaded. Preparing a selected ZIP reuses the local
+preview without uploading your original ZIP again.
+
+The CLI supports `--project-linked-only` for the same source-project-only scope:
+
+```sh
+ctxsplice /path/to/export.zip --project-map /path/to/project-map.json \
+  --project-linked-only --write --output ./project-output
+```
+
+## Open WebUI project names
+
+Enable **Open WebUI candidate** in the preview's export settings to include a
+combined chat JSON, separate JSON files per mapped project, a project index with
+names, and an import guide. These artifacts remain experimental until checked
+against your installed target.
+
+**Importing chats does not create Open WebUI folders.** Create the named folders
+first. To route chats automatically, supply a separate map of canonical project
+IDs to existing, writable Open WebUI folder IDs in the advanced export settings
+(or `--openwebui-folder-map` on the CLI). ChatGPT project IDs are not destination
+folder IDs. A folder ID that is absent or inaccessible may be discarded by the
+target, leaving chats outside folders.
+
+Without a folder map, import one project JSON at a time and move that batch into
+the matching named folder. Import the combined candidate **or** the separate files,
+not both, because re-importing creates duplicates. Canonical project names and
+metadata alone do not guarantee visible folders. Candidate chat history contains
+user/assistant text only; omitted structural and other-role nodes remain intact in
+the canonical archive and Markdown.
+
+See [the import checklist](docs/openwebui-import.md) and
+[Open WebUI's import documentation](https://docs.openwebui.com/features/chat-conversations/data-controls/import-export/).
+
 ## Quick start
 
 Try the included synthetic example:
@@ -119,11 +167,16 @@ validation or I/O errors.
 | `canonical.json` | Versioned archive with every graph node, branch links, active node, timestamps, projects, and provenance |
 | `markdown/*.md` | One document per conversation, including alternative branches and parent links |
 | `report.json` | Migration counts, warnings, and compatibility status |
-| `openwebui-candidate.json` | Experimental output, generated only with `--destination openwebui-candidate` |
+| `openwebui-candidate.json` | Experimental combined chat output |
+| `openwebui/projects/*.json` | Experimental separate files for each mapped project |
+| `openwebui/project-index.json` | Project names, corresponding files, and optional destination folder IDs |
+| `openwebui/IMPORT-GUIDE.md` | Import instructions and compatibility limits |
+| `openwebui/candidate-report.json` | Counts of omitted nodes/chats and explicit folder assignments |
 
 The experimental destination also writes the canonical archive, Markdown, and
-report. Project mappings and provenance remain in the canonical archive; they are
-not transferred into the Open WebUI candidate.
+report. Provenance remains in the canonical archive. Project names are included in the
+candidate metadata and project index; existing target folder IDs are included only
+when an explicit folder map is supplied.
 
 ## Project mapping
 

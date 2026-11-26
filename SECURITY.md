@@ -24,8 +24,15 @@ single-user local tool, not a hosted or multi-user service. Do not reverse-proxy
 or expose it to other devices. Other processes under your OS account are trusted.
 
 Uploads temporarily occupy a private temporary directory during parsing. Output
-ZIPs and parsed summaries are held in process memory; removing the file, making a
+ZIPs, the processed canonical archive, and summaries are held in process memory; removing the file, making a
 new preview, or stopping the server discards the previous prepared ZIP. Browser
 memory and downloaded files follow normal browser/OS behavior. API uploads enforce
 the same JSON and ZIP limits as the CLI. Large archives can still consume substantial
 memory; custom regex rules are trusted local configuration.
+
+Selected downloads use the cached processed archive. The export endpoint checks
+that every requested conversation belongs to the active preview and rejects empty,
+unknown, or duplicate selections. Files and project metadata are pruned to that
+selection. The nested preview report contains only aggregate full-preview counts
+and fixed warnings, not unselected conversation text. This does not establish
+anonymization. Folder mappings are offline data; they grant no target access.
