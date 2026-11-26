@@ -23,6 +23,14 @@ class ChatGPTSource:
             cid = _string(record.get("id", record.get("conversation_id")))
             title = record.get("title", "Untitled")
             project = record.get("project_id")
+            template = record.get("conversation_template_id")
+            # Observed export metadata: project references use g-p-, while g-
+            # custom GPT references must not be treated as project membership.
+            template_project = template if isinstance(template, str) and template.startswith("g-p-") else None
+            if project is not None and template_project is not None and project != template_project:
+                raise BridgeError("Conflicting exported project references")
+            if project is None:
+                project = template_project
             if not isinstance(title, str) or (project is not None and not isinstance(project, str)):
                 raise BridgeError("Invalid conversation metadata")
             sources = getattr(data, "record_sources", None)
@@ -65,4 +73,6 @@ class ChatGPTSource:
             conversation = Conversation(cid, title, nodes, record.get("current_node"), project, provenance=[provenance])
             conversation.validate()
             conversations.append(conversation)
+        if any(c.source_project_id for c in conversations):
+            warnings.add("Source project links detected; project names require explicit mapping")
         return Archive(conversations), sorted(warnings)

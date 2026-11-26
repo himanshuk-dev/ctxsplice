@@ -56,7 +56,7 @@ def test_malformed_graphs_fail(records, kind):
 def test_nontext_warns(records):
     records[0]['mapping']['u']['message']['content']['parts'].append({'image': 'not-migrated'})
     archive, warnings = ChatGPTSource().parse(records, '0' * 64)
-    assert len(warnings) == 1
+    assert any('Non-text content omitted' in w for w in warnings)
     assert 'not-migrated' not in archive.conversations[0].messages[-1].text
 
 
@@ -294,7 +294,7 @@ def test_twenty_numbered_parts_preserve_provenance(tmp_path, records):
     data, sha = read_export(path)
     parsed, warnings = ChatGPTSource().parse(data, sha)
     assert len(parsed.conversations) == 20
-    assert len(warnings) == 1
+    assert any("Loaded 20 numbered" in w for w in warnings)
     for i, conversation in enumerate(parsed.conversations):
         assert conversation.id == f'conversation-{i}'
         provenance = conversation.provenance[0]
@@ -354,3 +354,33 @@ def test_split_digest_independent_of_zip_member_order(tmp_path):
                 archive.writestr(f'conversations-{part:03}.json', '[]')
         checks.append(read_export(path))
     assert checks[0] == checks[1]
+
+
+@pytest.mark.parametrize('template,expected', [('g-p-synthetic-garden','g-p-synthetic-garden'), ('g-custom-assistant',None), (None,None)])
+def test_template_projects_distinct_from_custom_gpts(records, template, expected):
+    records[0].pop('project_id')
+    records[0]['conversation_template_id'] = template
+    records[0]['memory_scope'] = 'project_enabled'
+    c = parse(records).conversations[0]
+    assert c.source_project_id == expected
+    output, report = process(parse(records), PrivacyPolicy(), {})
+    assert output.conversations[0].source_project_id == expected
+    assert output.conversations[0].project_id is None
+    assert report['project_linked_conversations'] == int(expected is not None)
+    assert report['without_exported_project_link'] == int(expected is None)
+
+
+def test_conflicting_project_references_fail(records):
+    records[0]['conversation_template_id'] = 'g-p-different'
+    with pytest.raises(BridgeError, match='Conflicting'):
+        parse(records)
+
+
+def test_template_source_mapping_names_destination(records):
+    records[0].pop('project_id')
+    records[0]['conversation_template_id'] = 'g-p-synthetic-garden'
+    archive, report = process(parse(records), PrivacyPolicy(), {
+        'projects': {'garden': 'My Garden'}, 'source_projects': {'g-p-synthetic-garden':'garden'}})
+    assert archive.projects[0].name == 'My Garden'
+    assert archive.conversations[0].project_id == 'garden'
+    assert report['unmapped'] == 0

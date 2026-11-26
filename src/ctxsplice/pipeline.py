@@ -58,4 +58,7 @@ def process(archive, policy, mapping):
         report["redactions"] += count
         archive.projects.append(Project(pid, name))
     report["output_conversations"] = len(archive.conversations)
+    report["source_projects"] = len({c.source_project_id for c in archive.conversations if c.source_project_id is not None})
+    report["project_linked_conversations"] = sum(c.source_project_id is not None for c in archive.conversations)
+    report["without_exported_project_link"] = sum(c.source_project_id is None for c in archive.conversations)
     return archive, report
