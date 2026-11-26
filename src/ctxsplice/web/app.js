@@ -31,7 +31,7 @@ function choose(file) {
   selectedFile = null;
   if (file) {
     const format = file.name.split('.').pop().toLowerCase();
-    const limit = format === 'zip' ? 256 * 1024 * 1024 : 32 * 1024 * 1024;
+    const limit = format === 'zip' ? 8 * 1024 * 1024 * 1024 : 256 * 1024 * 1024;
     if (!['zip', 'json'].includes(format)) error('Please choose a .zip or .json export.');
     else if (file.size === 0 || file.size > limit) error('This file is empty or exceeds the supported size limit.');
     else selectedFile = file;

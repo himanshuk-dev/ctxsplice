@@ -14,7 +14,7 @@ from zipfile import ZipFile, ZIP_DEFLATED
 from .adapters.chatgpt import ChatGPTSource
 from .adapters.markdown import MarkdownDestination
 from .adapters.openwebui import OpenWebUICandidate
-from .ingestion import MAX_BYTES, MAX_TOTAL, load_json_bytes, read_export
+from .ingestion import MAX_BYTES, MAX_ZIP_BYTES, load_json_bytes, read_export
 from .models import BridgeError, stable_json
 from .pipeline import process
 from .privacy import PrivacyPolicy
@@ -110,7 +110,7 @@ class StudioHandler(BaseHTTPRequestHandler):
         self.server.bundle = None
         try:
             extension = self.headers.get("X-CtxSplice-Format")
-            limit = {"json": MAX_BYTES, "zip": MAX_TOTAL}.get(extension)
+            limit = {"json": MAX_BYTES, "zip": MAX_ZIP_BYTES}.get(extension)
             if limit is None:
                 raise BridgeError("Choose a JSON or ZIP export")
             length = int(self.headers.get("Content-Length", "0"))

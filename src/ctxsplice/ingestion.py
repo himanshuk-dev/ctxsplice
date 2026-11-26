@@ -8,9 +8,9 @@ import stat
 from zipfile import BadZipFile, ZipFile
 from .models import BridgeError
 
-MAX_BYTES = 32 * 1024 * 1024
-MAX_MEMBERS = 2000
-MAX_TOTAL = 256 * 1024 * 1024
+MAX_BYTES = 256 * 1024 * 1024  # Selected JSON payload, not attachment bytes.
+MAX_MEMBERS = 100_000
+MAX_ZIP_BYTES = 8 * 1024 * 1024 * 1024
 
 
 def _unique_pairs(pairs):
@@ -31,7 +31,7 @@ def _finite_float(value):
 
 def load_json_bytes(raw):
     if len(raw) > MAX_BYTES:
-        raise BridgeError("JSON exceeds size limit")
+        raise BridgeError("JSON exceeds the 256 MiB payload limit")
     try:
         return json.loads(raw.decode("utf-8-sig"), object_pairs_hook=_unique_pairs, parse_float=_finite_float,
                           parse_constant=lambda _: (_ for _ in ()).throw(BridgeError("Non-finite JSON number")))
@@ -42,12 +42,12 @@ def load_json_bytes(raw):
 def read_export(path: Path):
     if path.suffix.lower() == ".zip":
         try:
-            if path.stat().st_size > MAX_TOTAL:
-                raise BridgeError("ZIP exceeds size limit")
+            if path.stat().st_size > MAX_ZIP_BYTES:
+                raise BridgeError("ZIP exceeds the 8 GiB archive limit")
             with ZipFile(path) as archive:
                 members = archive.infolist()
-                if len(members) > MAX_MEMBERS or sum(m.file_size for m in members) > MAX_TOTAL:
-                    raise BridgeError("ZIP exceeds member or expansion limits")
+                if len(members) > MAX_MEMBERS:
+                    raise BridgeError("ZIP exceeds member count limit")
                 names = set()
                 candidates = []
                 for member in members:
@@ -62,13 +62,18 @@ def read_export(path: Path):
                     names.add(name)
                     if member.flag_bits & 1:
                         raise BridgeError("Encrypted ZIP unsupported")
-                    if member.file_size > MAX_BYTES or member.file_size / max(member.compress_size, 1) > 200:
-                        raise BridgeError("ZIP member exceeds limits")
                     if not member.is_dir() and PurePosixPath(name).name == "conversations.json":
                         candidates.append(member)
                 if len(candidates) != 1:
                     raise BridgeError("ZIP must contain exactly one conversations.json")
-                with archive.open(candidates[0]) as stream:
+                selected = candidates[0]
+                if selected.file_size > MAX_BYTES:
+                    raise BridgeError("conversations.json exceeds the 256 MiB JSON limit")
+                if selected.file_size / max(selected.compress_size, 1) > 200:
+                    raise BridgeError("Selected JSON exceeds compression ratio limit")
+                # Attachments are not opened or expanded; their sizes do not count
+                # toward the JSON budget. ZipFile seeks directly to this member.
+                with archive.open(selected) as stream:
                     raw = stream.read(MAX_BYTES + 1)
         except (BadZipFile, RuntimeError, NotImplementedError):
             raise BridgeError("Invalid or unsupported ZIP") from None
