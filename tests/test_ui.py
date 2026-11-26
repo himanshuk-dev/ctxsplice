@@ -1,0 +1,118 @@
+"""HTTP contract tests use synthetic data and an ephemeral loopback port."""
+from http.client import HTTPConnection
+from io import BytesIO
+import json
+from pathlib import Path
+from threading import Thread
+from urllib.parse import quote
+from zipfile import ZipFile
+
+import pytest
+
+from ctxsplice.ui import StudioServer
+
+FIXTURE = Path(__file__).parent / 'fixtures/chatgpt-synthetic.json'
+
+
+@pytest.fixture
+def server():
+    instance = StudioServer(0)
+    thread = Thread(target=instance.serve_forever, daemon=True)
+    thread.start()
+    yield instance
+    instance.shutdown()
+    instance.server_close()
+    thread.join(timeout=3)
+
+
+def request(server, method, path, body=None, extra=None, authenticated=True):
+    connection = HTTPConnection('127.0.0.1', server.server_port, timeout=5)
+    headers = {'X-CtxSplice-Token': server.token} if authenticated else {}
+    headers.update(extra or {})
+    connection.request(method, path, body=body, headers=headers)
+    response = connection.getresponse()
+    result = response.status, dict(response.getheaders()), response.read()
+    connection.close()
+    return result
+
+
+def preview(server, config=None, body=None, extension='json'):
+    headers = {'X-CtxSplice-Format': extension, 'X-CtxSplice-Config': quote(json.dumps(config or {}))}
+    return request(server, 'POST', '/api/preview', FIXTURE.read_bytes() if body is None else body, headers)
+
+
+def test_page_assets_and_security_headers(server):
+    status, headers, body = request(server, 'GET', '/', authenticated=False)
+    assert status == 200
+    assert server.token.encode() in body
+    assert b'__SESSION_TOKEN__' not in body
+    assert headers['Cache-Control'] == 'no-store'
+    assert "frame-ancestors 'none'" in headers['Content-Security-Policy']
+    for path in ['/app.css', '/app.js', '/demo.json']:
+        assert request(server, 'GET', path, authenticated=False)[0] == 200
+    assert request(server, 'GET', '/../../pyproject.toml')[0] == 404
+
+
+def test_token_origin_and_host_protection(server):
+    assert request(server, 'GET', '/api/download', authenticated=False)[0] == 403
+    assert request(server, 'POST', '/api/reset', extra={'Origin': 'https://other.invalid'})[0] == 403
+    assert request(server, 'GET', '/', extra={'Host': 'other.invalid'})[0] == 403
+    assert request(server, 'POST', '/api/reset', extra={'Sec-Fetch-Site': 'cross-site'})[0] == 403
+    # Opening the studio from an external link must still work.
+    assert request(server, 'GET', '/', extra={'Sec-Fetch-Site': 'cross-site'})[0] == 200
+
+
+def test_preview_download_and_reset(server):
+    assert request(server, 'GET', '/api/download')[0] == 409
+    status, _, raw = preview(server)
+    assert status == 200
+    data = json.loads(raw)
+    assert data['report']['redactions'] == 1
+    assert data['conversations'][0]['branches'] == 2
+    assert data['conversations'][0]['messages'] == 3
+    status, headers, bundle = request(server, 'GET', '/api/download')
+    assert status == 200
+    assert headers['Content-Type'] == 'application/zip'
+    with ZipFile(BytesIO(bundle)) as archive:
+        assert len(archive.namelist()) == 3
+        assert b'gardener@example.invalid' not in archive.read('canonical.json')
+        assert json.loads(archive.read('report.json'))['dry_run'] is True
+    assert request(server, 'POST', '/api/reset')[0] == 200
+    assert request(server, 'GET', '/api/download')[0] == 409
+
+
+def test_zip_input_and_candidate(server):
+    buffer = BytesIO()
+    with ZipFile(buffer, 'w') as archive:
+        archive.writestr('conversations.json', FIXTURE.read_bytes())
+    assert preview(server, {'candidate': True}, buffer.getvalue(), 'zip')[0] == 200
+    with ZipFile(BytesIO(request(server, 'GET', '/api/download')[2])) as output:
+        assert 'openwebui-candidate.json' in output.namelist()
+
+
+def test_custom_mapping_privacy_and_exclusions(server):
+    config = {'mapping': {'projects': {'p': 'Garden'}, 'source_projects': {'source-garden': 'p'}}, 'privacy': {'patterns': []}}
+    status, _, raw = preview(server, config)
+    assert status == 200
+    data = json.loads(raw)
+    assert data['report']['redactions'] == 0
+    assert data['conversations'][0]['project'] == 'p'
+    status, _, raw = preview(server, {'privacy': {'exclude_projects': ['source-garden']}})
+    assert status == 200
+    assert json.loads(raw)['conversations'] == []
+
+
+@pytest.mark.parametrize('config', [{'mapping': {'projects': []}}, {'privacy': {'patterns': ['[']}}, {'candidate': 'yes'}])
+def test_bad_config_clears_old_bundle(server, config):
+    assert preview(server)[0] == 200
+    assert preview(server, config)[0] == 400
+    assert server.bundle is None
+
+
+def test_malformed_and_oversized_upload(server):
+    status, _, body = preview(server, body=b'{"private-content":')
+    assert status == 400
+    assert b'private-content' not in body
+    assert preview(server, extension='exe')[0] == 400
+    status, _, _ = request(server, 'POST', '/api/preview', b'', {'X-CtxSplice-Format': 'json', 'Content-Length': str(33 * 1024 * 1024)})
+    assert status == 400

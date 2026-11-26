@@ -19,3 +19,4 @@ jobs:
       - run: python -m pytest -q
       - run: python -m build
       - run: ctxsplice tests/fixtures/chatgpt-synthetic.json --dry-run
+      - run: ctxsplice-ui --help
