@@ -160,9 +160,16 @@ class StudioHandler(BaseHTTPRequestHandler):
                           "project": c.project_id, "source_project": c.source_project_id}
                          for c in archive.conversations]
             source_ids = sorted({c.source_project_id for c in archive.conversations if c.source_project_id is not None})
-            source_projects = [{"id": pid, "label": f"Source project {index + 1:02}",
-                                "count": sum(c.source_project_id == pid for c in archive.conversations)}
-                               for index, pid in enumerate(source_ids)]
+            project_names = {p.id: p.name for p in archive.projects}
+            source_projects = []
+            for index, pid in enumerate(source_ids):
+                linked = [c for c in archive.conversations if c.source_project_id == pid]
+                targets = {c.project_id for c in linked}
+                # A source group may be explicitly split across multiple destinations.
+                # Only label it with a mapped name when the whole group agrees.
+                name = project_names.get(next(iter(targets))) if len(targets) == 1 else None
+                source_projects.append({"id": pid, "label": f"Source project {index + 1:02}",
+                                        "name": name, "count": len(linked)})
             self._send(200, stable_json({"report": report, "conversations": summaries,
                                        "source_projects": source_projects,
                                        "projects": [{"id": p.id, "name": p.name} for p in archive.projects],

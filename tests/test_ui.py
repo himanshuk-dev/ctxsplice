@@ -97,6 +97,7 @@ def test_custom_mapping_privacy_and_exclusions(server):
     data = json.loads(raw)
     assert data['report']['redactions'] == 0
     assert data['conversations'][0]['project'] == 'p'
+    assert data['source_projects'][0]['name'] == 'Garden'
     status, _, raw = preview(server, {'privacy': {'exclude_projects': ['source-garden']}})
     assert status == 200
     assert json.loads(raw)['conversations'] == []
@@ -149,7 +150,38 @@ def test_project_groups_and_preview_beyond_one_hundred(server):
     assert status == 200
     data = json.loads(raw)
     assert len(data['conversations']) == 151
-    assert data['source_projects'] == [{'id':'g-p-synthetic-garden', 'label':'Source project 01', 'count':125}]
+    assert data['source_projects'] == [{'id':'g-p-synthetic-garden', 'label':'Source project 01', 'name':None, 'count':125}]
     assert sum(c['source_project'] is None for c in data['conversations']) == 26
     assert data['report']['unmapped'] == 151
     assert data['report']['project_linked_conversations'] == 125
+
+
+def test_mapped_project_names_do_not_merge_same_named_source_ids(server):
+    import copy
+    original = json.loads(FIXTURE.read_text())[0]
+    records = []
+    for i in range(2):
+        c = copy.deepcopy(original)
+        c['id'] = f'synthetic-{i}'
+        c['project_id'] = f'source-{i}'
+        records.append(c)
+    mapping = {'projects': {'dest-0':'Garden', 'dest-1':'Garden'}, 'source_projects':{'source-0':'dest-0', 'source-1':'dest-1'}}
+    status, _, raw = preview(server, {'mapping':mapping}, json.dumps(records).encode())
+    assert status == 200
+    data = json.loads(raw)
+    assert len(data['source_projects']) == 2
+    assert [p['name'] for p in data['source_projects']] == ['Garden','Garden']
+    assert data['report']['source_projects'] == 2
+
+
+def test_source_split_across_destinations_keeps_numbered_label(server):
+    import copy
+    records = json.loads(FIXTURE.read_text())
+    records.append(copy.deepcopy(records[0]))
+    records[1]['id'] = 'second'
+    mapping = {'projects': {'a':'Garden A','b':'Garden B'}, 'conversations': {'synthetic-chat-1':'a','second':'b'}}
+    status, _, raw = preview(server, {'mapping':mapping}, json.dumps(records).encode())
+    assert status == 200
+    data = json.loads(raw)
+    assert data['source_projects'][0]['name'] is None
+    assert data['source_projects'][0]['count'] == 2
