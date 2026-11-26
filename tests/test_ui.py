@@ -185,3 +185,32 @@ def test_source_split_across_destinations_keeps_numbered_label(server):
     data = json.loads(raw)
     assert data['source_projects'][0]['name'] is None
     assert data['source_projects'][0]['count'] == 2
+
+
+def test_selected_export_excludes_unchecked_and_retains_names(server):
+    import copy
+    records = json.loads(FIXTURE.read_text())
+    other = copy.deepcopy(records[0]); other['id']='loose'; other['project_id']=None
+    other['title']='DO_NOT_EXPORT_SYNTHETIC'
+    records.append(other)
+    config = {'mapping':{'projects':{'p':'Example Garden'},'source_projects':{'source-garden':'p'}}}
+    status, _, raw = preview(server,config,json.dumps(records).encode())
+    assert status == 200
+    data = json.loads(raw)
+    ids = [c['id'] for c in data['conversations'] if c['source_project'] is not None]
+    payload = json.dumps({'conversation_ids':ids,'candidate':True,'folder_map':{'p':'existing-folder'}}).encode()
+    status, _, bundle = request(server,'POST','/api/export',payload)
+    assert status == 200
+    with ZipFile(BytesIO(bundle)) as output:
+        assert all(b'DO_NOT_EXPORT_SYNTHETIC' not in output.read(name) for name in output.namelist())
+        canonical = json.loads(output.read('canonical.json'))
+        assert len(canonical['conversations']) == 1
+        assert canonical['projects'][0]['name'] == 'Example Garden'
+        report = json.loads(output.read('report.json'))
+        assert report['not_selected'] == 1
+        assert report['project_linked_conversations'] == 1
+        candidate = json.loads(output.read('openwebui-candidate.json'))
+        assert candidate[0]['folder_id'] == 'existing-folder'
+    assert request(server,'POST','/api/export',json.dumps({'conversation_ids':[]}).encode())[0] == 400
+    request(server,'POST','/api/reset')
+    assert request(server,'POST','/api/export',payload)[0] == 400

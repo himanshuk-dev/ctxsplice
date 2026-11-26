@@ -18,6 +18,7 @@ from .ingestion import MAX_BYTES, MAX_ZIP_BYTES, load_json_bytes, read_export
 from .models import BridgeError, stable_json
 from .pipeline import process
 from .privacy import PrivacyPolicy
+from .exports import select_archive, selection_report, render_files
 
 
 class StudioServer(HTTPServer):
@@ -25,6 +26,8 @@ class StudioServer(HTTPServer):
         super().__init__(("127.0.0.1", port), StudioHandler)
         self.token = secrets.token_urlsafe(32)
         self.bundle = None
+        self.preview_archive = None
+        self.preview_report = None
 
     @property
     def origin(self):
@@ -32,6 +35,8 @@ class StudioServer(HTTPServer):
 
     def server_close(self):
         self.bundle = None
+        self.preview_archive = None
+        self.preview_report = None
         super().server_close()
 
 
@@ -102,12 +107,45 @@ class StudioHandler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path
         if path == "/api/reset":
             self.server.bundle = None
+            self.server.preview_archive = None
+            self.server.preview_report = None
             self._send(200, '{"ok":true}')
+            return
+        if path == "/api/export":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if self.headers.get("Transfer-Encoding") or not 0 < length <= 4 * 1024 * 1024:
+                    raise BridgeError("Invalid export selection size")
+                self.connection.settimeout(60)
+                config = load_json_bytes(self.rfile.read(length))
+                if not isinstance(config, dict) or set(config) - {'conversation_ids','candidate','folder_map'}:
+                    raise BridgeError("Invalid export selection")
+                if not isinstance(config.get('candidate',False),bool):
+                    raise BridgeError("Invalid destination selection")
+                if self.server.preview_archive is None:
+                    raise BridgeError("Preview an archive before selecting an export")
+                selected = select_archive(self.server.preview_archive, config.get('conversation_ids'))
+                report = selection_report(self.server.preview_archive, selected, self.server.preview_report)
+                folders = config.get('folder_map')
+                if folders is not None and not config.get('candidate',False):
+                    raise BridgeError("Folder mapping requires Open WebUI candidate output")
+                rendered = render_files(selected, report, config.get('candidate',False), folders)
+                buffer = BytesIO()
+                with ZipFile(buffer,'w',compression=ZIP_DEFLATED) as output:
+                    for name, body in sorted(rendered.items()):
+                        output.writestr(name,body)
+                self._send(200,buffer.getvalue(),"application/zip")
+            except BridgeError as error:
+                self._send(400,stable_json({'error':str(error)}))
+            except (OSError, ValueError, TypeError, KeyError, OverflowError, RecursionError):
+                self._send(400,'{"error":"Could not prepare selected export"}')
             return
         if path != "/api/preview":
             self._send(404, '{"error":"Not found"}')
             return
         self.server.bundle = None
+        self.server.preview_archive = None
+        self.server.preview_report = None
         try:
             extension = self.headers.get("X-CtxSplice-Format")
             limit = {"json": MAX_BYTES, "zip": MAX_ZIP_BYTES}.get(extension)
@@ -155,7 +193,9 @@ class StudioHandler(BaseHTTPRequestHandler):
                 for name, body in sorted(rendered.items()):
                     output.writestr(name, body)
             self.server.bundle = buffer.getvalue()
-            summaries = [{"title": c.title, "messages": sum(not m.structural for m in c.messages),
+            self.server.preview_archive = archive
+            self.server.preview_report = report
+            summaries = [{"id": c.id, "title": c.title, "messages": sum(not m.structural for m in c.messages),
                           "branches": len({m.id for m in c.messages} - {m.parent_id for m in c.messages}),
                           "project": c.project_id, "source_project": c.source_project_id}
                          for c in archive.conversations]

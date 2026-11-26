@@ -55,3 +55,54 @@ if (payload.success) {
                              json.dumps({'text':text, 'size':size, 'success':success})],
                             input=script, text=True, capture_output=True, timeout=10)
     assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.skipif(NODE is None, reason='Node.js is optional for frontend control tests')
+def test_selection_controls_keep_filters_separate_from_download():
+    source = Path(__file__).parents[1] / 'src/ctxsplice/web/app.js'
+    script = r'''
+import fs from 'node:fs';
+import vm from 'node:vm';
+import assert from 'node:assert/strict';
+const elements = new Map();
+function node() { return {listeners:{}, children:[], get lastChild(){return this.children.at(-1);}, value:'', textContent:'',
+  addEventListener(event,fn){this.listeners[event]=fn;}, setAttribute(){}, removeAttribute(){},
+  append(...children){this.children.push(...children);}, replaceChildren(){this.children=[];},
+  focus(){}, scrollIntoView(){}, classList:{toggle(){},add(){},remove(){}}
+}; }
+function element(id) {if(!elements.has(id)) elements.set(id,node()); return elements.get(id);}
+const context = {document:{getElementById:element,querySelector(){return {content:'test'};},createElement:node},
+  window:{matchMedia(){return {matches:true};}}};
+vm.createContext(context);
+vm.runInContext(fs.readFileSync(process.argv[2],'utf8'),context);
+element('project-filter').value='all';
+context.renderPreview({report:{output_conversations:3,redactions:0,duplicates:0,excluded:0,warnings:[],unmapped:0},
+  source_projects:[{id:'source-a',label:'Source project 01',name:'Garden',count:1},{id:'source-b',label:'Source project 02',name:'Workshop',count:1}],
+  projects:[{id:'a',name:'Garden'},{id:'b',name:'Workshop'}],files:5,
+  conversations:[{id:'1',title:'Planting',source_project:'source-a',project:'a',messages:1,branches:1},
+                 {id:'2',title:'Repair',source_project:'source-b',project:'b',messages:1,branches:1},
+                 {id:'3',title:'Loose chat',source_project:null,project:null,messages:1,branches:1}]});
+assert.match(element('selection-summary').textContent,/3 selected/);
+element('select-project-linked').listeners.click();
+assert.match(element('selection-summary').textContent,/2 selected.*2 project-linked.*0 without/);
+// Changing a view filter must never silently replace the export selection.
+element('conversation-search').value='Planting';
+element('conversation-search').listeners.input();
+assert.match(element('result-count').textContent,/1 matching/);
+assert.match(element('selection-summary').textContent,/2 selected/);
+element('clear-filtered').listeners.click();
+assert.match(element('selection-summary').textContent,/1 selected/);
+element('select-filtered').listeners.click();
+assert.match(element('selection-summary').textContent,/2 selected/);
+// Individual checkbox removal changes the selection, not other pages.
+const row=element('conversation-list').children[0];
+const checkbox=row.children[0].children[0];
+checkbox.checked=false; checkbox.listeners.change();
+assert.match(element('selection-summary').textContent,/1 selected/);
+element('clear-all').listeners.click();
+assert.match(element('selection-summary').textContent,/0 selected/);
+assert.equal(element('download-button').disabled,true);
+'''
+    result = subprocess.run([NODE, '--input-type=module', '-', str(source)], input=script,
+                            text=True,capture_output=True,timeout=10)
+    assert result.returncode == 0, result.stderr

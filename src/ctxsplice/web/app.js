@@ -8,6 +8,8 @@ let downloadable = false;
 let resetPending = Promise.resolve();
 let previewData = null;
 let page = 0;
+let selectedConversationIds = new Set();
+let currentFiltered = [];
 const pageSize = 50;
 const headers = () => ({'X-CtxSplice-Token': token});
 const error = message => { $('error-box').textContent = message; $('error-box').hidden = !message; };
@@ -56,7 +58,7 @@ dropzone.addEventListener('drop', e => {
   if (e.dataTransfer.files.length !== 1) return error('Choose one archive at a time.');
   choose(e.dataTransfer.files[0]);
 });
-for (const id of ['redact-toggle', 'candidate-toggle', 'mapping-input', 'policy-input']) {
+for (const id of ['redact-toggle', 'mapping-input', 'policy-input']) {
   $(id).addEventListener('input', () => {invalidate(); error('');});
 }
 $('load-map-button').addEventListener('click', () => $('mapping-file').click());
@@ -104,6 +106,7 @@ function renderPreview(data) {
     block.append(number, caption); $('stats').append(block);
   }
   previewData = data;
+  selectedConversationIds = new Set(data.conversations.map(c => c.id));
   page = 0;
   $('project-filter').replaceChildren();
   for (const [value, text] of [['all', 'All conversations'], ['none', 'No exported project association'], ...data.source_projects.map(p => [p.id, `${p.name || p.label} · ${p.count} conversations`])]) {
@@ -118,9 +121,8 @@ function renderPreview(data) {
   for (const warning of [...r.warnings, `${r.unmapped} conversations have no project mapping. They are retained in the export.`]) {
     const p = document.createElement('p'); p.textContent = warning; $('result-warnings').append(p);
   }
-  $('download-button').textContent = 'Download export ZIP';
   downloadable = true;
-  $('download-button').disabled = false;
+  updateSelectionSummary();
   $('results').hidden = false;
   progress(3);
   $('file-status').textContent = 'Preview complete. Your original archive is unchanged.';
@@ -135,6 +137,7 @@ function renderConversations() {
   const filtered = previewData.conversations.filter(c =>
     (selected === 'all' || (selected === 'none' ? c.source_project === null : c.source_project === selected)) &&
     c.title.toLocaleLowerCase().includes(query));
+  currentFiltered = filtered;
   const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
   page = Math.min(page, pages - 1);
   const visible = filtered.slice(page * pageSize, (page + 1) * pageSize);
@@ -143,6 +146,15 @@ function renderConversations() {
   $('conversation-list').replaceChildren();
   for (const c of visible) {
     const row = document.createElement('tr');
+    const selectionCell = document.createElement('td');
+    const checkbox = document.createElement('input'); checkbox.type = 'checkbox';
+    checkbox.checked = selectedConversationIds.has(c.id);
+    checkbox.setAttribute('aria-label', `Include ${c.title || 'Untitled'}`);
+    checkbox.addEventListener('change', () => {
+      if (checkbox.checked) selectedConversationIds.add(c.id); else selectedConversationIds.delete(c.id);
+      updateSelectionSummary();
+    });
+    selectionCell.append(checkbox); row.append(selectionCell);
     const project = c.project !== null ? names.get(c.project) || c.project : c.source_project !== null ? `${sourceLabels.get(c.source_project)} · name unavailable` : 'No exported project association';
     for (const value of [c.title || 'Untitled', c.messages, c.branches, project]) {
       const cell = document.createElement('td'); cell.textContent = value; row.append(cell);
@@ -152,14 +164,31 @@ function renderConversations() {
   }
   if (!visible.length) {
     const row = document.createElement('tr'), cell = document.createElement('td');
-    cell.colSpan = 4; cell.textContent = 'No conversations match this selection. Check your filters or privacy exclusions.';
+    cell.colSpan = 5; cell.textContent = 'No conversations match this selection. Check your filters or privacy exclusions.';
     row.append(cell); $('conversation-list').append(row);
   }
-  $('result-count').textContent = `${filtered.length} matching · ${previewData.report.output_conversations} total · ${previewData.files} files in ZIP`;
+  $('result-count').textContent = `${filtered.length} matching · ${previewData.report.output_conversations} total · ${previewData.files} preview files`;
   $('page-label').textContent = `Page ${page + 1} of ${pages}`;
   $('previous-page').disabled = page === 0;
   $('next-page').disabled = page + 1 >= pages;
+  updateSelectionSummary();
 }
+function updateSelectionSummary() {
+  if (!previewData) return;
+  const chosen = previewData.conversations.filter(c => selectedConversationIds.has(c.id));
+  const linked = chosen.filter(c => c.source_project !== null).length;
+  $('selection-summary').textContent = `${chosen.length} selected for download · ${linked} project-linked · ${chosen.length - linked} without a source project link`;
+  $('download-button').textContent = `Download ${chosen.length} conversations`;
+  $('download-button').disabled = !downloadable || chosen.length === 0;
+}
+$('select-project-linked').addEventListener('click', () => {
+  selectedConversationIds = new Set(previewData.conversations.filter(c => c.source_project !== null).map(c => c.id));
+  renderConversations();
+});
+$('select-all').addEventListener('click', () => {selectedConversationIds = new Set(previewData.conversations.map(c => c.id)); renderConversations();});
+$('clear-all').addEventListener('click', () => {selectedConversationIds.clear(); renderConversations();});
+$('select-filtered').addEventListener('click', () => {for (const c of currentFiltered) selectedConversationIds.add(c.id); renderConversations();});
+$('clear-filtered').addEventListener('click', () => {for (const c of currentFiltered) selectedConversationIds.delete(c.id); renderConversations();});
 for (const id of ['project-filter', 'conversation-search']) $(id).addEventListener('input', () => {page = 0; renderConversations();});
 $('previous-page').addEventListener('click', () => {page--; renderConversations();});
 $('next-page').addEventListener('click', () => {page++; renderConversations();});
@@ -182,15 +211,18 @@ $('download-button').addEventListener('click', async () => {
   if (!downloadable) return;
   $('download-button').disabled = true;
   try {
-    const response = await fetch('/api/download', {headers: headers()});
-    if (!response.ok) throw new Error('This preview has expired. Preview your archive again.');
+    let folderMap = null;
+    try { folderMap = $('folder-map-input').value.trim() ? JSON.parse($('folder-map-input').value) : null; }
+    catch { throw new Error('Open WebUI folder mapping must be valid JSON.'); }
+    const response = await fetch('/api/export', {method:'POST', headers:{...headers(), 'Content-Type':'application/json'}, body:JSON.stringify({conversation_ids:[...selectedConversationIds], candidate:$('candidate-toggle').checked, folder_map:folderMap})});
+    if (!response.ok) { const data = await response.json(); throw new Error(data.error || 'Could not prepare selected export.'); }
     const url = URL.createObjectURL(await response.blob());
     const anchor = document.createElement('a'); anchor.href = url; anchor.download = 'ctxsplice-export.zip';
     document.body.append(anchor); anchor.click(); anchor.remove();
     setTimeout(() => URL.revokeObjectURL(url), 30000);
-    $('download-button').textContent = 'Download again';
+    updateSelectionSummary();
   } catch (e) { error(e.message); $('error-box').scrollIntoView({block: 'center'}); }
-  finally { $('download-button').disabled = !downloadable; }
+  finally { updateSelectionSummary(); }
 });
 $('demo-button').addEventListener('click', async () => {
   try {
