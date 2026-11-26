@@ -7,12 +7,12 @@ import shutil
 import sys
 import tempfile
 from .adapters.chatgpt import ChatGPTSource
-from .adapters.markdown import MarkdownDestination
 from .adapters.openwebui import OpenWebUICandidate
 from .ingestion import load_json_bytes, read_export, MAX_BYTES
-from .models import BridgeError, stable_json
+from .models import BridgeError
 from .pipeline import process
 from .privacy import PrivacyPolicy
+from .exports import select_archive, render_files
 
 
 def _config(path):
@@ -31,7 +31,10 @@ def _write(output, files):
     try:
         for name, text in files.items():
             path = staging / name
-            path.parent.mkdir(exist_ok=True, mode=0o700)
+            parent = staging
+            for part in Path(name).parent.parts:
+                parent = parent / part
+                parent.mkdir(exist_ok=True, mode=0o700)
             fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             with os.fdopen(fd, "w", encoding="utf-8") as stream:
                 stream.write(text)
@@ -57,6 +60,8 @@ def main(argv=None):
     mode.add_argument("--write", action="store_true")
     mode.add_argument("--dry-run", action="store_true", help="Default; writes nothing")
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--project-linked-only", action="store_true", help="Export only conversations with an exported source project link")
+    parser.add_argument("--openwebui-folder-map", type=Path, help="JSON mapping of project IDs to existing Open WebUI folder IDs")
     args = parser.parse_args(argv)
     try:
         if args.write and args.output is None:
@@ -65,17 +70,28 @@ def main(argv=None):
         archive, warnings = ChatGPTSource().parse(data, sha)
         policy = PrivacyPolicy.from_dict(_config(args.privacy_policy))
         archive, report = process(archive, policy, _config(args.project_map))
+        if args.project_linked_only:
+            ids = [c.id for c in archive.conversations if c.source_project_id is not None]
+            selected = select_archive(archive, ids)
+            report['not_selected'] = len(archive.conversations) - len(selected.conversations)
+            archive = selected
+            report['output_conversations'] = len(archive.conversations)
+            report['unmapped'] = sum(c.project_id is None for c in archive.conversations)
+            report['project_linked_conversations'] = len(archive.conversations)
+            report['without_exported_project_link'] = 0
+            report['processing_counts_scope'] = 'Redaction, exclusion and deduplication counts cover input before selection'
+        folders = _config(args.openwebui_folder_map) if args.openwebui_folder_map else None
+        if folders is not None and args.destination != 'openwebui-candidate':
+            raise BridgeError("--openwebui-folder-map requires --destination openwebui-candidate")
+        if folders is not None:
+            OpenWebUICandidate(folders)
         report.update({"dry_run": not args.write, "compatibility": "provisional-synthetic-only",
                        "warnings": sorted(set(warnings + [
                            "ChatGPT and Open WebUI compatibility is unvalidated",
                            "Privacy filters are incomplete; review all artifacts before sharing",
                            "Opaque IDs and provenance are retained and may be sensitive"]))})
         if args.write:
-            files = MarkdownDestination().render(archive)
-            files["canonical.json"] = stable_json(archive.to_dict()) + "\n"
-            files["report.json"] = stable_json(report) + "\n"
-            if args.destination == "openwebui-candidate":
-                files.update(OpenWebUICandidate().render(archive))
+            files = render_files(archive, report, args.destination == "openwebui-candidate", folders)
             _write(args.output, files)
         print(json.dumps(report, sort_keys=True, indent=2))
         return 0

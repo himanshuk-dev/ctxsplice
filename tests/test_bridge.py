@@ -176,13 +176,16 @@ def test_zip_ambiguous_and_bomb(tmp_path):
         read_export(path)
 
 
-def test_candidate_preserves_all_nodes(records):
+def test_candidate_preserves_supported_branches(records):
     archive, _ = process(parse(records), PrivacyPolicy(), {})
     output = OpenWebUICandidate().render(archive)
     history = json.loads(output['openwebui-candidate.json'])[0]['chat']['history']
     assert history['currentId'] == 'b'
     assert history['messages']['u']['childrenIds'] == ['a', 'b']
-    assert len(history['messages']) == 4
+    assert len(history['messages']) == 3
+    assert history['messages']['u']['parentId'] is None
+    assert 'root' not in history['messages']
+    assert len(archive.conversations[0].messages) == 4
 
 
 def test_dry_run_writes_nothing(tmp_path, capsys):
