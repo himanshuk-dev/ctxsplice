@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="ctxsplice-token" content="__SESSION_TOKEN__">
+<meta name="description" content="CtxSplice — your local AI conversation migration studio.">
+<title>CtxSplice · Migration studio</title>
+<link rel="stylesheet" href="/app.css"><script src="/app.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to workspace</a>
+<aside class="sidebar">
+  <a class="brand" href="/" aria-label="CtxSplice home"><span class="brand-mark" aria-hidden="true">⤨</span>ctxsplice<span class="brand-dot">.</span></a>
+  <div class="workspace-label">YOUR WORKSPACE</div>
+  <nav aria-label="Main navigation"><button class="nav-button active" id="studio-tab" aria-current="page"><span aria-hidden="true">◫</span> Migration studio</button><button class="nav-button" id="guide-tab"><span aria-hidden="true">▤</span> Field guide</button></nav>
+  <div class="side-note"><div class="tiny-orbit" aria-hidden="true">✳</div><h3>Your history.<br>Your next chapter.</h3><p>Bring your conversations along. Leave the platform behind.</p><span class="outline-pill">OPEN SOURCE · LOCAL FIRST</span></div>
+  <div class="side-bottom"><span class="local-dot"></span> Running on your machine <span class="version">v0.1 α</span></div>
+</aside>
+<div class="shell">
+<header class="topbar"><span>Workspace <span class="slash">/</span> <strong id="breadcrumb">Migration studio</strong></span><span class="private-pill"><span aria-hidden="true">◈</span> Private by design</span></header>
+<main id="main">
+<section id="studio-view">
+<div class="page-heading"><div><div class="eyebrow">A NEW HOME FOR YOUR CONTEXT</div><h1>Good conversations<br>deserve to <em>travel.</em></h1><p>Move your AI history without losing the threads that matter.</p></div><button class="text-button" id="demo-button">Try a sample archive <span class="demo-tag">DEMO</span></button></div>
+<section class="journey-banner" aria-label="Migration overview">
+<div class="journey-copy"><span class="small-label">ONE ARCHIVE. MORE POSSIBILITIES.</span><h2>Keep the context.<br>Change the destination.</h2><p>Branches, project context, and provenance.<br>Connected, wherever you go next.</p></div>
+<div class="journey-art" aria-hidden="true"><span class="art-label source-label">YOUR ARCHIVE</span><svg viewBox="0 0 600 180" fill="none"><defs><linearGradient id="flow"><stop stop-color="#8b99bc"/><stop offset=".5" stop-color="#b4f197"/><stop offset="1" stop-color="#49bdb0"/></linearGradient></defs><path d="M20 90H190C245 90 240 35 300 35H550M190 90H550M190 90C245 90 240 145 300 145H550" stroke="url(#flow)" stroke-width="2"/><path d="M310 35C375 35 360 90 425 90" stroke="#b4f197" stroke-width="2" stroke-dasharray="4 6"/><circle cx="40" cy="90" r="17" fill="#283343" stroke="#a0abc0"/><circle cx="190" cy="90" r="9" fill="#b4f197"/><circle cx="310" cy="35" r="6" fill="#b4f197"/><circle cx="425" cy="90" r="7" fill="#62d6bd"/><rect x="510" y="18" width="54" height="34" rx="10" fill="#273849" stroke="#7f9f99"/><rect x="510" y="73" width="54" height="34" rx="10" fill="#273849" stroke="#7f9f99"/><rect x="510" y="128" width="54" height="34" rx="10" fill="#273849" stroke="#7f9f99"/><path d="M527 29H546M527 36H540M527 84H546M527 91H540M527 139H546M527 146H540" stroke="#c9e1d8" stroke-width="2"/></svg><span class="art-label output-label">PORTABLE CONTEXT</span></div>
+<div class="banner-foot"><span>◉ &nbsp; Offline processing</span><span>⌘ &nbsp; Branches preserved</span><span>◇ &nbsp; You stay in control</span></div>
+</section>
+<div class="workflow-header"><h2>Let’s make the move</h2><span>No account. No cloud. Just your files.</span></div>
+<ol class="stepper" aria-label="Migration progress"><li id="step-1" class="current"><span>1</span> Choose archive</li><li id="step-2"><span>2</span> Make it yours</li><li id="step-3"><span>3</span> Review & export</li></ol>
+<div class="work-grid">
+<div class="work-main">
+<section class="panel upload-panel" aria-labelledby="upload-heading"><div class="panel-title"><h3 id="upload-heading">Start with your archive</h3><span class="small-badge">CHATGPT EXPORT</span></div>
+<label class="dropzone" id="dropzone" for="archive-input"><input type="file" id="archive-input" accept=".zip,.json"><span class="upload-icon" aria-hidden="true">⇧</span><strong id="file-title">Drop your export here</strong><span id="file-description">or <u>browse files</u> to get started</span><span class="file-types">.ZIP up to 256 MiB &nbsp; · &nbsp; .JSON up to 32 MiB</span></label>
+<div class="file-footer"><span id="file-status">Your original archive stays untouched.</span><button id="clear-button" class="text-button" hidden>Remove file</button></div>
+</section>
+<section class="panel options-panel" aria-labelledby="options-heading"><div class="panel-title"><h3 id="options-heading">Make it yours</h3><span class="muted">Optional</span></div>
+<div class="setting-row"><div><label for="redact-toggle">Privacy filtering</label><p>Redact emails and common secret patterns.</p></div><label class="switch"><input type="checkbox" id="redact-toggle" checked><span></span><span class="sr-only">Enable privacy filtering</span></label></div>
+<div class="setting-row"><div><label for="candidate-toggle">Open WebUI candidate</label><p>Include an experimental, unvalidated output.</p></div><label class="switch"><input type="checkbox" id="candidate-toggle"><span></span><span class="sr-only">Include Open WebUI candidate</span></label></div>
+<details><summary>Project mapping & custom privacy rules <span aria-hidden="true">＋</span></summary><div class="advanced"><label for="mapping-input">Project mapping <span>JSON</span></label><p>Define projects, then map source project or conversation IDs. No automatic classification.</p><textarea id="mapping-input" spellcheck="false" rows="5" placeholder='{"projects": {}, "source_projects": {}, "conversations": {}}'></textarea><label for="policy-input">Custom privacy policy <span>JSON</span></label><p>A custom policy replaces the privacy toggle. Supplying patterns replaces default rules.</p><textarea id="policy-input" spellcheck="false" rows="4" placeholder='{"exclude_conversations": [], "exclude_projects": []}'></textarea></div></details>
+</section>
+<div id="error-box" class="error-box" role="alert" hidden></div>
+<button class="primary-button preview-button" id="preview-button" disabled><span id="preview-label">Preview migration</span><span class="button-icon" aria-hidden="true">◫</span></button><p class="action-caption">Preview first. Download only when you’re ready.</p>
+</div>
+<aside class="info-column"><section class="panel output-card"><span class="card-kicker">THE OTHER SIDE</span><h3>A fresh start.<br>Nothing important lost.</h3><div class="output-item"><span class="format-icon mint">MD</span><div><strong>Readable Markdown</strong><p>Every conversation, every branch.</p></div></div><div class="output-item"><span class="format-icon violet">{ }</span><div><strong>Portable JSON</strong><p>Your history, in a common format.</p></div></div><div class="output-item"><span class="format-icon peach">≋</span><div><strong>Migration report</strong><p>A clear picture of what changed.</p></div></div><div class="output-divider"></div><p class="small-note">No messages sent. No accounts connected. Files are processed by your local CtxSplice server.</p></section><div class="compat-note"><span aria-hidden="true">ⓘ</span><p><strong>A little heads-up</strong><br>Platform adapters are pre-alpha. Review your export before moving it anywhere.</p></div></aside>
+</div>
+<section id="results" class="results panel" aria-labelledby="results-heading" hidden tabindex="-1"><div class="results-heading"><div><span class="eyebrow">PREVIEW COMPLETE</span><h2 id="results-heading">Your context, ready to move.</h2></div><button class="primary-button" id="download-button">Download export ZIP <span aria-hidden="true">⇩</span></button></div><div class="stats" id="stats"></div><div class="results-toolbar"><h3>Conversation preview</h3><span id="result-count" class="muted"></span></div><div class="table-scroll"><table><thead><tr><th>Conversation</th><th>Messages</th><th>Branches</th><th>Project</th></tr></thead><tbody id="conversation-list"></tbody></table></div><div id="result-warnings" class="result-warnings"></div><p class="small-note">The ZIP is prepared in session memory. Previewing uses a temporary local upload that is removed after parsing. Remove the file or stop the server to discard the prepared export. Downloads follow your browser’s save settings.</p></section>
+</section>
+<section id="guide-view" hidden><div class="eyebrow">A LITTLE ORIENTATION</div><h1>Context travels.<br><em>You’re in control.</em></h1><div class="guide-grid"><article class="panel"><h2>1. Bring an export</h2><p>Choose the ZIP from your ChatGPT data export, or its conversations.json file. The archive is sent only to the local server at the address in your browser.</p><p>The original file is never modified. ZIP members are read without extraction.</p></article><article class="panel"><h2>2. Choose what travels</h2><p>Default privacy rules redact emails and common secret patterns. Advanced settings let you exclude conversations and map source IDs to your own projects.</p><p>Redaction is not full anonymization. Identifiers, timestamps, and provenance are retained.</p></article><article class="panel"><h2>3. Review, then download</h2><p>Preview the counts and conversation list. Download a ZIP containing Markdown, canonical JSON, and a report. Inspect it before sharing or importing.</p><p>Alternative replies remain connected through parent links. Attachments and unsupported metadata are not migrated.</p></article><article class="panel"><h2>Know the limits</h2><p>The platform adapters have been tested with synthetic fixtures only. Real-export and Open WebUI compatibility remain unvalidated.</p><p>This studio does not import anything into a live account. Keep your original archive as a separate backup.</p></article></div></section>
+<footer><span class="footer-logo">ctxsplice.</span><span>Built for moving forward, without starting over.</span><span>Offline. Open source. Yours.</span></footer>
+</main></div>
+</body></html>

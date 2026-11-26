@@ -1,0 +1,57 @@
+[
+  {
+    "id": "synthetic-chat-1",
+    "title": "Synthetic gardening discussion",
+    "project_id": "source-garden",
+    "current_node": "b",
+    "mapping": {
+      "root": {
+        "parent": null,
+        "message": null
+      },
+      "u": {
+        "parent": "root",
+        "message": {
+          "author": {
+            "role": "user"
+          },
+          "create_time": 1,
+          "content": {
+            "content_type": "text",
+            "parts": [
+              "Email gardener@example.invalid. How should I grow herbs?"
+            ]
+          }
+        }
+      },
+      "a": {
+        "parent": "u",
+        "message": {
+          "author": {
+            "role": "assistant"
+          },
+          "create_time": 2,
+          "content": {
+            "parts": [
+              "Use a sunny windowsill."
+            ]
+          }
+        }
+      },
+      "b": {
+        "parent": "u",
+        "message": {
+          "author": {
+            "role": "assistant"
+          },
+          "create_time": 3,
+          "content": {
+            "parts": [
+              "Alternative: use a grow light."
+            ]
+          }
+        }
+      }
+    }
+  }
+]

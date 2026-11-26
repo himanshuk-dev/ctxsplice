@@ -1,0 +1,160 @@
+'use strict';
+const $ = id => document.getElementById(id);
+const token = document.querySelector('meta[name="ctxsplice-token"]').content;
+let selectedFile = null;
+let revision = 0;
+let busy = false;
+let downloadable = false;
+let resetPending = Promise.resolve();
+const headers = () => ({'X-CtxSplice-Token': token});
+const error = message => { $('error-box').textContent = message; $('error-box').hidden = !message; };
+
+function progress(stage) {
+  for (let i = 1; i <= 3; i++) {
+    $(`step-${i}`).className = i < stage ? 'done' : i === stage ? 'current' : '';
+    if (i === stage) $(`step-${i}`).setAttribute('aria-current', 'step');
+    else $(`step-${i}`).removeAttribute('aria-current');
+  }
+}
+function invalidate() {
+  revision++;
+  downloadable = false;
+  $('results').hidden = true;
+  $('download-button').disabled = true;
+  progress(selectedFile ? 2 : 1);
+  if (selectedFile) $('file-status').textContent = 'Settings changed. Preview again to update your export.';
+}
+function choose(file) {
+  if (busy) return;
+  error('');
+  invalidate();
+  selectedFile = null;
+  if (file) {
+    const format = file.name.split('.').pop().toLowerCase();
+    const limit = format === 'zip' ? 256 * 1024 * 1024 : 32 * 1024 * 1024;
+    if (!['zip', 'json'].includes(format)) error('Please choose a .zip or .json export.');
+    else if (file.size === 0 || file.size > limit) error('This file is empty or exceeds the supported size limit.');
+    else selectedFile = file;
+  }
+  $('file-title').textContent = selectedFile ? selectedFile.name : 'Drop your export here';
+  $('file-description').textContent = selectedFile ? `${(selectedFile.size / 1024).toLocaleString(undefined, {maximumFractionDigits: 1})} KiB · Ready to preview` : 'Choose a file or drop it here';
+  $('file-status').textContent = selectedFile ? 'Selected locally. Nothing processed yet.' : 'Your original archive stays untouched.';
+  $('clear-button').hidden = !selectedFile;
+  $('preview-button').disabled = !selectedFile;
+  progress(selectedFile ? 2 : 1);
+  resetPending = fetch('/api/reset', {method: 'POST', headers: headers()}).catch(() => {});
+}
+$('archive-input').addEventListener('change', e => choose(e.target.files[0]));
+$('clear-button').addEventListener('click', () => { $('archive-input').value = ''; choose(null); });
+const dropzone = $('dropzone');
+for (const event of ['dragenter', 'dragover']) dropzone.addEventListener(event, e => {e.preventDefault(); if (!busy) dropzone.classList.add('dragover');});
+for (const event of ['dragleave', 'drop']) dropzone.addEventListener(event, e => {e.preventDefault(); dropzone.classList.remove('dragover');});
+dropzone.addEventListener('drop', e => {
+  if (e.dataTransfer.files.length !== 1) return error('Choose one archive at a time.');
+  choose(e.dataTransfer.files[0]);
+});
+for (const id of ['redact-toggle', 'candidate-toggle', 'mapping-input', 'policy-input']) {
+  $(id).addEventListener('input', () => {invalidate(); error('');});
+}
+function setBusy(value) {
+  busy = value;
+  for (const id of ['archive-input', 'redact-toggle', 'candidate-toggle', 'mapping-input', 'policy-input', 'clear-button', 'demo-button']) $(id).disabled = value;
+  $('preview-button').disabled = value || !selectedFile;
+  $('preview-button').classList.toggle('loading', value);
+  $('preview-label').textContent = value ? 'Processing on your machine…' : 'Preview migration';
+  $('preview-button').setAttribute('aria-busy', String(value));
+}
+function readConfig() {
+  let mapping, privacy;
+  try { mapping = JSON.parse($('mapping-input').value || '{}'); }
+  catch { throw new Error('Project mapping is not valid JSON. Check the advanced settings.'); }
+  try { privacy = $('policy-input').value.trim() ? JSON.parse($('policy-input').value) : $('redact-toggle').checked ? {} : {patterns: []}; }
+  catch { throw new Error('Privacy policy is not valid JSON. Check the advanced settings.'); }
+  const config = encodeURIComponent(JSON.stringify({mapping, privacy, candidate: $('candidate-toggle').checked}));
+  if (config.length > 16000) throw new Error('Configuration is too large. Keep it under 16,000 encoded characters.');
+  return config;
+}
+function renderPreview(data) {
+  const r = data.report;
+  $('stats').replaceChildren();
+  for (const [count, label] of [[r.output_conversations, 'Conversations ready'], [r.redactions, 'Text matches redacted'], [r.duplicates, 'Duplicates removed'], [r.excluded, 'Conversations excluded']]) {
+    const block = document.createElement('div'); block.className = 'stat';
+    const number = document.createElement('strong'); number.textContent = count.toLocaleString();
+    const caption = document.createElement('span'); caption.textContent = label;
+    block.append(number, caption); $('stats').append(block);
+  }
+  $('conversation-list').replaceChildren();
+  for (const c of data.conversations) {
+    const row = document.createElement('tr');
+    for (const value of [c.title || 'Untitled', c.messages, c.branches, c.project || 'Unmapped']) {
+      const cell = document.createElement('td'); cell.textContent = value; row.append(cell);
+    }
+    $('conversation-list').append(row);
+  }
+  if (!data.conversations.length) {
+    const row = document.createElement('tr'), cell = document.createElement('td');
+    cell.colSpan = 4; cell.textContent = 'No conversations remain after filtering. Review your exclusions before downloading.';
+    row.append(cell); $('conversation-list').append(row);
+  }
+  $('result-count').textContent = `${data.conversations.length} of ${r.output_conversations} shown · ${data.files} files in ZIP`;
+  $('result-warnings').replaceChildren();
+  for (const warning of [...r.warnings, `${r.unmapped} conversations have no project mapping. They are retained in the export.`]) {
+    const p = document.createElement('p'); p.textContent = warning; $('result-warnings').append(p);
+  }
+  $('download-button').textContent = 'Download export ZIP';
+  downloadable = true;
+  $('download-button').disabled = false;
+  $('results').hidden = false;
+  progress(3);
+  $('file-status').textContent = 'Preview complete. Your original archive is unchanged.';
+  $('results').focus({preventScroll: true});
+  $('results').scrollIntoView({behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'start'});
+}
+$('preview-button').addEventListener('click', async () => {
+  if (!selectedFile || busy) return;
+  error('');
+  try {
+    const config = readConfig();
+    invalidate(); const started = revision;
+    setBusy(true);
+    await resetPending;
+    const response = await fetch('/api/preview', {method: 'POST', headers: {...headers(), 'Content-Type': 'application/octet-stream', 'X-CtxSplice-Format': selectedFile.name.split('.').pop().toLowerCase(), 'X-CtxSplice-Config': config}, body: selectedFile});
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Could not preview this archive.');
+    if (started === revision) renderPreview(data);
+  } catch (e) { error(e instanceof TypeError ? 'Cannot reach CtxSplice. Check that the local server is still running.' : e.message); }
+  finally { setBusy(false); }
+});
+$('download-button').addEventListener('click', async () => {
+  if (!downloadable) return;
+  $('download-button').disabled = true;
+  try {
+    const response = await fetch('/api/download', {headers: headers()});
+    if (!response.ok) throw new Error('This preview has expired. Preview your archive again.');
+    const url = URL.createObjectURL(await response.blob());
+    const anchor = document.createElement('a'); anchor.href = url; anchor.download = 'ctxsplice-export.zip';
+    document.body.append(anchor); anchor.click(); anchor.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+    $('download-button').textContent = 'Download again';
+  } catch (e) { error(e.message); $('error-box').scrollIntoView({block: 'center'}); }
+  finally { $('download-button').disabled = !downloadable; }
+});
+$('demo-button').addEventListener('click', async () => {
+  try {
+    const response = await fetch('/demo.json');
+    if (!response.ok) throw new Error('Sample could not be loaded.');
+    choose(new File([await response.blob()], 'sample-conversations.json', {type: 'application/json'}));
+    $('upload-heading').scrollIntoView({block: 'center', behavior: 'smooth'});
+  } catch { error('Could not load the sample. Check that the local server is running.'); }
+});
+function view(guide) {
+  $('studio-view').hidden = guide; $('guide-view').hidden = !guide;
+  $('studio-tab').classList.toggle('active', !guide); $('guide-tab').classList.toggle('active', guide);
+  for (const id of ['studio-tab','guide-tab']) $(id).removeAttribute('aria-current');
+  $(guide ? 'guide-tab' : 'studio-tab').setAttribute('aria-current', 'page');
+  $('breadcrumb').textContent = guide ? 'Field guide' : 'Migration studio';
+  window.scrollTo({top: 0});
+}
+$('studio-tab').addEventListener('click', () => view(false));
+$('guide-tab').addEventListener('click', () => view(true));
+progress(1);

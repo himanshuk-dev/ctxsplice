@@ -21,6 +21,7 @@ dev = ["pytest>=8", "build>=1"]
 
 [project.scripts]
 ctxsplice = "ctxsplice.cli:main"
+ctxsplice-ui = "ctxsplice.ui:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -28,3 +29,6 @@ where = ["src"]
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]
+
+[tool.setuptools.package-data]
+ctxsplice = ["web/*.html", "web/*.css", "web/*.js", "web/*.json"]
