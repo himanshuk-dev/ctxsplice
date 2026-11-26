@@ -151,7 +151,21 @@ unmapped. Unknown destination IDs fail validation.
 
 Unmapped conversations are retained and counted. Mapping records organization in
 the canonical archive; it does not create folders or projects in another platform.
-Source `project_id` parsing remains provisional, and missing associations stay unknown.
+Source associations are read from `project_id`, or from `conversation_template_id`
+when it starts with `g-p-`. Custom GPT references beginning with `g-` are not
+classified as projects. Conflicting project references fail validation. This field
+handling remains provisional; missing associations stay unknown.
+
+The studio groups conversations by exported source project reference and supports
+project filtering, title search, and pagination. It does not limit the preview to
+the first 100 conversations. When project names are absent, numbered labels such
+as “Source project 01” are used rather than inferred names. Select a source project
+to see its exported ID for explicit mapping. Mapping supplies destination names;
+unmapped source associations remain preserved in `canonical.json`.
+
+“No exported project association” means no link was found in the supported fields;
+it does not establish that a chat was never associated with a project. Migration
+reports distinguish source-linked conversations from destination-unmapped ones.
 
 ## Privacy controls
 
