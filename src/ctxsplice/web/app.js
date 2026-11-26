@@ -59,9 +59,26 @@ dropzone.addEventListener('drop', e => {
 for (const id of ['redact-toggle', 'candidate-toggle', 'mapping-input', 'policy-input']) {
   $(id).addEventListener('input', () => {invalidate(); error('');});
 }
+$('load-map-button').addEventListener('click', () => $('mapping-file').click());
+$('mapping-file').addEventListener('change', async e => {
+  const file = e.target.files[0];
+  if (!file || busy) return;
+  try {
+    if (file.size > 16000) throw new Error('Project mapping file is too large. Keep it under 16,000 bytes.');
+    const text = await file.text();
+    const mapping = JSON.parse(text);
+    if (mapping === null || typeof mapping !== 'object' || Array.isArray(mapping)) throw new Error('Project mapping must be a JSON object.');
+    if (encodeURIComponent(JSON.stringify({mapping})).length > 15000) throw new Error('Project mapping is too large for the local configuration limit.');
+    $('mapping-input').value = JSON.stringify(mapping, null, 2);
+    invalidate(); error('');
+    $('map-status').textContent = 'Project map loaded. Preview again to apply its names and associations.';
+  } catch (e) {
+    error(e instanceof SyntaxError ? 'This project map is not valid JSON.' : e.message);
+  } finally { e.target.value = ''; }
+});
 function setBusy(value) {
   busy = value;
-  for (const id of ['archive-input', 'redact-toggle', 'candidate-toggle', 'mapping-input', 'policy-input', 'clear-button', 'demo-button']) $(id).disabled = value;
+  for (const id of ['archive-input', 'redact-toggle', 'candidate-toggle', 'mapping-input', 'policy-input', 'clear-button', 'demo-button', 'load-map-button', 'mapping-file']) $(id).disabled = value;
   $('preview-button').disabled = value || !selectedFile;
   $('preview-button').classList.toggle('loading', value);
   $('preview-label').textContent = value ? 'Processing on your machine…' : 'Preview migration';
@@ -89,7 +106,7 @@ function renderPreview(data) {
   previewData = data;
   page = 0;
   $('project-filter').replaceChildren();
-  for (const [value, text] of [['all', 'All conversations'], ['none', 'No exported project association'], ...data.source_projects.map(p => [p.id, `${p.label} · ${p.count} conversations`])]) {
+  for (const [value, text] of [['all', 'All conversations'], ['none', 'No exported project association'], ...data.source_projects.map(p => [p.id, `${p.name || p.label} · ${p.count} conversations`])]) {
     const option = document.createElement('option'); option.value = value; option.textContent = text;
     $('project-filter').append(option);
   }
