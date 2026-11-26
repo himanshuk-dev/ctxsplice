@@ -116,3 +116,19 @@ def test_malformed_and_oversized_upload(server):
     assert preview(server, extension='exe')[0] == 400
     status, _, _ = request(server, 'POST', '/api/preview', b'', {'X-CtxSplice-Format': 'json', 'Content-Length': str(257 * 1024 * 1024)})
     assert status == 400
+
+
+def test_studio_accepts_numbered_conversation_files(server):
+    buffer = BytesIO()
+    with ZipFile(buffer, 'w') as archive:
+        archive.writestr('conversations-000.json', FIXTURE.read_bytes())
+        archive.writestr('conversations-001.json', FIXTURE.read_bytes())
+    status, _, raw = preview(server, body=buffer.getvalue(), extension='zip')
+    assert status == 200
+    report = json.loads(raw)['report']
+    assert report['input_conversations'] == 2
+    assert report['duplicates'] == 1
+    with ZipFile(BytesIO(request(server, 'GET', '/api/download')[2])) as archive:
+        canonical = json.loads(archive.read('canonical.json'))
+    provenance = canonical['conversations'][0]['provenance']
+    assert {p['source_member'] for p in provenance} == {'conversations-000.json', 'conversations-001.json'}

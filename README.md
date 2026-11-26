@@ -181,11 +181,24 @@ remain. All bundled examples and fixtures are synthetic.
 ## Input handling and limits
 
 ZIP archives up to **8 GiB** are accepted, including attachment-heavy ChatGPT
-exports. The reader seeks directly to exactly one `conversations.json`; attachment
-members are never opened or decompressed. The selected JSON (or standalone JSON
-input) is limited to **256 MiB**. Up to 100,000 ZIP members are allowed. Member paths,
+exports. Both layouts are accepted:
+
+- A single `conversations.json`.
+- Numbered files such as `conversations-000.json`, `conversations-001.json`, and so
+  on. All parts must share a directory and form a consecutive sequence from 000.
+
+Select the original ZIP to process all numbered parts together. A standalone JSON
+selection processes only that file. Mixed single-file/numbered layouts, repeated
+part numbers, multiple source directories, and gaps are rejected. The reader seeks
+directly to conversation files; attachment members are never opened or decompressed.
+The **combined** uncompressed conversation JSON (or standalone JSON input) is
+limited to **256 MiB**. Up to 100,000 ZIP members are allowed. Member paths,
 duplicates, symlinks, and encryption are checked throughout the archive; size and
-compression-ratio checks apply to the selected JSON payload.
+compression-ratio checks apply to each selected JSON part. Numbered parts are read
+in numeric order and deduplicated together. Provenance retains each part’s name,
+SHA-256 hash, and record index within that part. Export manifests are not yet
+validated, so the tool cannot detect a missing final part or establish that an
+archive contains your complete history.
 Duplicate JSON keys, non-finite numbers, dangling parent links, and cycles are rejected.
 
 Unknown metadata and non-text content are not preserved. Keep an untouched original

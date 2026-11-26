@@ -29,3 +29,13 @@ Before using real data:
    real import. Keep the original archive and a rollback plan outside this tool.
 
 These are future validation steps, not actions performed by this package.
+
+## Numbered ChatGPT conversation files
+
+ZIP ingestion accepts `conversations.json` or a consecutive series of
+`conversations-NNN.json` arrays beginning at 000 in one directory. Numbered layouts
+have been observed in a user-provided directory screenshot; automated behavior is
+validated with synthetic fixtures, not that user's private content. Mixed layouts,
+repeated numeric indices, and gaps are rejected. The tool does not interpret
+`export_manifest.json` or `conversation_summaries.json`; it cannot verify the final
+part count. JSON content compatibility remains provisional.

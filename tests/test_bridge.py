@@ -275,3 +275,82 @@ def test_selected_json_and_archive_remain_bounded(tmp_path, monkeypatch):
     monkeypatch.setattr(ingestion, 'MAX_ZIP_BYTES', 10)
     with pytest.raises(BridgeError, match='archive limit'):
         read_export(path)
+
+
+def test_twenty_numbered_parts_preserve_provenance(tmp_path, records):
+    import hashlib
+    path = tmp_path / 'split.zip'
+    hashes = {}
+    with ZipFile(path, 'w') as archive:
+        # Physical ZIP order must not control conversation order.
+        for i in reversed(range(20)):
+            record = copy.deepcopy(records[0])
+            record['id'] = f'conversation-{i}'
+            raw = json.dumps([record]).encode()
+            hashes[i] = hashlib.sha256(raw).hexdigest()
+            archive.writestr(f'export/conversations-{i:03}.json', raw)
+        archive.writestr('export/conversation_summaries.json', '{}')
+        archive.writestr('export/export_manifest.json', '{}')
+    data, sha = read_export(path)
+    parsed, warnings = ChatGPTSource().parse(data, sha)
+    assert len(parsed.conversations) == 20
+    assert len(warnings) == 1
+    for i, conversation in enumerate(parsed.conversations):
+        assert conversation.id == f'conversation-{i}'
+        provenance = conversation.provenance[0]
+        assert provenance.artifact_sha256 == hashes[i]
+        assert provenance.record_index == 0
+        assert provenance.source_member == f'export/conversations-{i:03}.json'
+        assert all(m.provenance == [provenance] for m in conversation.messages)
+    result, report = process(parsed, PrivacyPolicy(), {})
+    assert report['duplicates'] == 19
+    assert len(result.conversations[0].provenance) == 20
+
+
+@pytest.mark.parametrize('names', [
+    ['conversations-001.json'],
+    ['conversations-000.json', 'conversations-002.json'],
+    ['conversations-000.json', 'conversations-0000.json'],
+    ['a/conversations-000.json', 'b/conversations-001.json'],
+    ['conversations.json', 'conversations-000.json'],
+    ['unrelated.json'],
+])
+def test_ambiguous_or_missing_numbered_parts_rejected(tmp_path, names):
+    path = tmp_path / 'invalid-parts.zip'
+    with ZipFile(path, 'w') as archive:
+        for name in names:
+            archive.writestr(name, '[]')
+    with pytest.raises(BridgeError):
+        read_export(path)
+
+
+def test_numbered_parts_share_aggregate_budget(tmp_path, monkeypatch):
+    from ctxsplice import ingestion
+    path = tmp_path / 'split.zip'
+    with ZipFile(path, 'w') as archive:
+        archive.writestr('conversations-000.json', '[]')
+        archive.writestr('conversations-001.json', '[]')
+    monkeypatch.setattr(ingestion, 'MAX_BYTES', 3)
+    with pytest.raises(BridgeError, match='combined'):
+        read_export(path)
+
+
+def test_every_numbered_part_is_validated(tmp_path):
+    path = tmp_path / 'split.zip'
+    for bad in ['{}', '{', '[NaN]']:
+        with ZipFile(path, 'w') as archive:
+            archive.writestr('conversations-000.json', '[]')
+            archive.writestr('conversations-001.json', bad)
+        with pytest.raises(BridgeError):
+            read_export(path)
+
+
+def test_split_digest_independent_of_zip_member_order(tmp_path):
+    checks = []
+    for i, order in enumerate([(0, 1), (1, 0)]):
+        path = tmp_path / f'parts-{i}.zip'
+        with ZipFile(path, 'w') as archive:
+            for part in order:
+                archive.writestr(f'conversations-{part:03}.json', '[]')
+        checks.append(read_export(path))
+    assert checks[0] == checks[1]

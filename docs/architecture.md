@@ -54,3 +54,11 @@ in-memory ZIP. `GET /api/download` returns that ZIP; `POST /api/reset` drops it.
 The API requires the per-launch token injected into the local page. There is no
 persistent database, user account, network integration, or frontend build step.
 All displayed archive-derived strings are inserted using `textContent`.
+
+Numbered ZIP parts are represented by an `ExportRecords` list carrying per-record
+source metadata. The source adapter records the original part hash, part-local
+record index, and optional `source_member` field in provenance. Parts are read
+sequentially in numeric order under one combined JSON byte budget. A deterministic
+digest of ordered member names and hashes identifies the bundle, while individual
+provenance retains the actual part hashes. Single-file provenance keeps the raw
+payload hash and a null source member. The schema-v1 optional field is additive.
