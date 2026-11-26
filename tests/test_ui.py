@@ -114,5 +114,5 @@ def test_malformed_and_oversized_upload(server):
     assert status == 400
     assert b'private-content' not in body
     assert preview(server, extension='exe')[0] == 400
-    status, _, _ = request(server, 'POST', '/api/preview', b'', {'X-CtxSplice-Format': 'json', 'Content-Length': str(33 * 1024 * 1024)})
+    status, _, _ = request(server, 'POST', '/api/preview', b'', {'X-CtxSplice-Format': 'json', 'Content-Length': str(257 * 1024 * 1024)})
     assert status == 400

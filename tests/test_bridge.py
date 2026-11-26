@@ -231,3 +231,47 @@ def test_markdown_keeps_untrusted_markup_inert(records):
     assert '\n    ![tracking]' in text
     assert '\n<script>' not in text
     assert '\n# heading' not in text
+
+
+def test_large_sparse_zip_is_read_in_place(tmp_path):
+    """A 1.75 GiB apparent archive without allocating gigabytes of test data."""
+    path = tmp_path / 'large.zip'
+    with path.open('wb') as stream:
+        stream.seek(7 * 1024 * 1024 * 1024 // 4)
+        stream.write(b'\0')
+    with ZipFile(path, 'a') as archive:
+        archive.writestr('conversations.json', FIXTURE.read_bytes())
+    assert path.stat().st_size > 1.75 * 1024 ** 3
+    assert read_export(path) == read_export(FIXTURE)
+
+
+def test_attachment_limits_do_not_apply_to_skipped_members(tmp_path, monkeypatch):
+    from ctxsplice import ingestion
+    path = tmp_path / 'attachments.zip'
+    with ZipFile(path, 'w', compression=ZIP_DEFLATED) as archive:
+        archive.writestr('conversations.json', '[]')
+        archive.writestr('attachments/large.txt', b'x' * 100_000)
+    monkeypatch.setattr(ingestion, 'MAX_BYTES', 100)
+    opened = []
+    original = ZipFile.open
+
+    def track(self, name, *args, **kwargs):
+        opened.append(name.filename if hasattr(name, 'filename') else name)
+        return original(self, name, *args, **kwargs)
+
+    monkeypatch.setattr(ZipFile, 'open', track)
+    assert read_export(path)[0] == []
+    assert opened == ['conversations.json']
+
+
+def test_selected_json_and_archive_remain_bounded(tmp_path, monkeypatch):
+    from ctxsplice import ingestion
+    path = tmp_path / 'bounded.zip'
+    with ZipFile(path, 'w') as archive:
+        archive.writestr('conversations.json', '[1,2,3,4,5]')
+    monkeypatch.setattr(ingestion, 'MAX_BYTES', 4)
+    with pytest.raises(BridgeError, match='JSON limit'):
+        read_export(path)
+    monkeypatch.setattr(ingestion, 'MAX_ZIP_BYTES', 10)
+    with pytest.raises(BridgeError, match='archive limit'):
+        read_export(path)

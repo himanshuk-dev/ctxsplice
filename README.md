@@ -64,6 +64,16 @@ preview another archive, or stop the server with Ctrl+C. It is saved only when y
 choose Download; your browser controls the save location. UI reports use
 `dry_run: true` because previews do not write an output directory.
 
+For large archives, the CLI reads the ZIP in place without making an upload copy:
+
+```sh
+ctxsplice "/path/to/large-chatgpt-export.zip" --dry-run
+```
+
+The UI streams the upload to a temporary file, so allow free disk space at least
+equal to the ZIP size, plus room for downloads. Parsing and processing the selected
+JSON still use memory; the JSON limit is not a total RAM cap.
+
 Use `ctxsplice-ui --port 8766` if the default port is occupied. This is a
 single-user local studio: use one active tab and do not expose or proxy it to a
 network. Refreshing the browser does not clear server memory; remove the selected
@@ -170,9 +180,12 @@ remain. All bundled examples and fixtures are synthetic.
 
 ## Input handling and limits
 
-JSON input is limited to 32 MiB. ZIP input must contain exactly one
-`conversations.json`. The reader checks member paths, duplicates, symlinks,
-encryption, compression ratios, member counts, and declared expansion sizes.
+ZIP archives up to **8 GiB** are accepted, including attachment-heavy ChatGPT
+exports. The reader seeks directly to exactly one `conversations.json`; attachment
+members are never opened or decompressed. The selected JSON (or standalone JSON
+input) is limited to **256 MiB**. Up to 100,000 ZIP members are allowed. Member paths,
+duplicates, symlinks, and encryption are checked throughout the archive; size and
+compression-ratio checks apply to the selected JSON payload.
 Duplicate JSON keys, non-finite numbers, dangling parent links, and cycles are rejected.
 
 Unknown metadata and non-text content are not preserved. Keep an untouched original
