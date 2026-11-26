@@ -6,6 +6,9 @@ let revision = 0;
 let busy = false;
 let downloadable = false;
 let resetPending = Promise.resolve();
+let previewData = null;
+let page = 0;
+const pageSize = 50;
 const headers = () => ({'X-CtxSplice-Token': token});
 const error = message => { $('error-box').textContent = message; $('error-box').hidden = !message; };
 
@@ -83,20 +86,17 @@ function renderPreview(data) {
     const caption = document.createElement('span'); caption.textContent = label;
     block.append(number, caption); $('stats').append(block);
   }
-  $('conversation-list').replaceChildren();
-  for (const c of data.conversations) {
-    const row = document.createElement('tr');
-    for (const value of [c.title || 'Untitled', c.messages, c.branches, c.project || 'Unmapped']) {
-      const cell = document.createElement('td'); cell.textContent = value; row.append(cell);
-    }
-    $('conversation-list').append(row);
+  previewData = data;
+  page = 0;
+  $('project-filter').replaceChildren();
+  for (const [value, text] of [['all', 'All conversations'], ['none', 'No exported project association'], ...data.source_projects.map(p => [p.id, `${p.label} · ${p.count} conversations`])]) {
+    const option = document.createElement('option'); option.value = value; option.textContent = text;
+    $('project-filter').append(option);
   }
-  if (!data.conversations.length) {
-    const row = document.createElement('tr'), cell = document.createElement('td');
-    cell.colSpan = 4; cell.textContent = 'No conversations remain after filtering. Review your exclusions before downloading.';
-    row.append(cell); $('conversation-list').append(row);
-  }
-  $('result-count').textContent = `${data.conversations.length} of ${r.output_conversations} shown · ${data.files} files in ZIP`;
+  $('conversation-search').value = '';
+  const linked = data.conversations.filter(c => c.source_project !== null).length;
+  $('project-summary').textContent = `${data.source_projects.length} source project references · ${linked} linked conversations · ${data.conversations.length - linked} without an exported project link`;
+  renderConversations();
   $('result-warnings').replaceChildren();
   for (const warning of [...r.warnings, `${r.unmapped} conversations have no project mapping. They are retained in the export.`]) {
     const p = document.createElement('p'); p.textContent = warning; $('result-warnings').append(p);
@@ -110,6 +110,42 @@ function renderPreview(data) {
   $('results').focus({preventScroll: true});
   $('results').scrollIntoView({behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'start'});
 }
+function renderConversations() {
+  if (!previewData) return;
+  const selected = $('project-filter').value;
+  const query = $('conversation-search').value.trim().toLocaleLowerCase();
+  $('project-reference').textContent = selected !== 'all' && selected !== 'none' ? `Exported source project ID: ${selected}` : '';
+  const filtered = previewData.conversations.filter(c =>
+    (selected === 'all' || (selected === 'none' ? c.source_project === null : c.source_project === selected)) &&
+    c.title.toLocaleLowerCase().includes(query));
+  const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  page = Math.min(page, pages - 1);
+  const visible = filtered.slice(page * pageSize, (page + 1) * pageSize);
+  const sourceLabels = new Map(previewData.source_projects.map(p => [p.id, p.label]));
+  const names = new Map(previewData.projects.map(p => [p.id, p.name]));
+  $('conversation-list').replaceChildren();
+  for (const c of visible) {
+    const row = document.createElement('tr');
+    const project = c.project !== null ? names.get(c.project) || c.project : c.source_project !== null ? `${sourceLabels.get(c.source_project)} · name unavailable` : 'No exported project association';
+    for (const value of [c.title || 'Untitled', c.messages, c.branches, project]) {
+      const cell = document.createElement('td'); cell.textContent = value; row.append(cell);
+    }
+    if (c.source_project) row.lastChild.title = c.source_project;
+    $('conversation-list').append(row);
+  }
+  if (!visible.length) {
+    const row = document.createElement('tr'), cell = document.createElement('td');
+    cell.colSpan = 4; cell.textContent = 'No conversations match this selection. Check your filters or privacy exclusions.';
+    row.append(cell); $('conversation-list').append(row);
+  }
+  $('result-count').textContent = `${filtered.length} matching · ${previewData.report.output_conversations} total · ${previewData.files} files in ZIP`;
+  $('page-label').textContent = `Page ${page + 1} of ${pages}`;
+  $('previous-page').disabled = page === 0;
+  $('next-page').disabled = page + 1 >= pages;
+}
+for (const id of ['project-filter', 'conversation-search']) $(id).addEventListener('input', () => {page = 0; renderConversations();});
+$('previous-page').addEventListener('click', () => {page--; renderConversations();});
+$('next-page').addEventListener('click', () => {page++; renderConversations();});
 $('preview-button').addEventListener('click', async () => {
   if (!selectedFile || busy) return;
   error('');

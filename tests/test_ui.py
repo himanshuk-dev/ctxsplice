@@ -132,3 +132,24 @@ def test_studio_accepts_numbered_conversation_files(server):
         canonical = json.loads(archive.read('canonical.json'))
     provenance = canonical['conversations'][0]['provenance']
     assert {p['source_member'] for p in provenance} == {'conversations-000.json', 'conversations-001.json'}
+
+
+def test_project_groups_and_preview_beyond_one_hundred(server):
+    import copy
+    original = json.loads(FIXTURE.read_text())[0]
+    original.pop('project_id')
+    records = []
+    for i in range(151):
+        item = copy.deepcopy(original)
+        item['id'] = f'synthetic-{i}'
+        item['conversation_template_id'] = 'g-p-synthetic-garden' if i < 125 else None
+        item['mapping']['u']['message']['content']['parts'] = [f'Synthetic question {i}']
+        records.append(item)
+    status, _, raw = preview(server, body=json.dumps(records).encode())
+    assert status == 200
+    data = json.loads(raw)
+    assert len(data['conversations']) == 151
+    assert data['source_projects'] == [{'id':'g-p-synthetic-garden', 'label':'Source project 01', 'count':125}]
+    assert sum(c['source_project'] is None for c in data['conversations']) == 26
+    assert data['report']['unmapped'] == 151
+    assert data['report']['project_linked_conversations'] == 125

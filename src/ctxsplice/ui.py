@@ -157,8 +157,15 @@ class StudioHandler(BaseHTTPRequestHandler):
             self.server.bundle = buffer.getvalue()
             summaries = [{"title": c.title, "messages": sum(not m.structural for m in c.messages),
                           "branches": len({m.id for m in c.messages} - {m.parent_id for m in c.messages}),
-                          "project": c.project_id} for c in archive.conversations[:100]]
+                          "project": c.project_id, "source_project": c.source_project_id}
+                         for c in archive.conversations]
+            source_ids = sorted({c.source_project_id for c in archive.conversations if c.source_project_id is not None})
+            source_projects = [{"id": pid, "label": f"Source project {index + 1:02}",
+                                "count": sum(c.source_project_id == pid for c in archive.conversations)}
+                               for index, pid in enumerate(source_ids)]
             self._send(200, stable_json({"report": report, "conversations": summaries,
+                                       "source_projects": source_projects,
+                                       "projects": [{"id": p.id, "name": p.name} for p in archive.projects],
                                        "files": len(rendered), "download_bytes": len(self.server.bundle)}))
         except BridgeError as error:
             self._send(400, stable_json({"error": str(error)}))
