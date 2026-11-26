@@ -22,6 +22,7 @@ class Provenance:
     artifact_sha256: str
     record_index: int
     source_id: str
+    source_member: str | None = None
 
 
 @dataclass

@@ -15,6 +15,8 @@ class ChatGPTSource:
             raise BridgeError("Expected conversation array")
         conversations = []
         warnings = set()
+        if getattr(data, "part_count", 0):
+            warnings.add(f"Loaded {data.part_count} numbered conversation files; final-part completeness is not verified")
         for index, record in enumerate(data):
             if not isinstance(record, dict) or not isinstance(record.get("mapping"), dict):
                 raise BridgeError("Expected conversation mapping")
@@ -23,7 +25,12 @@ class ChatGPTSource:
             project = record.get("project_id")
             if not isinstance(title, str) or (project is not None and not isinstance(project, str)):
                 raise BridgeError("Invalid conversation metadata")
-            provenance = Provenance("chatgpt-provisional", artifact_sha256, index, cid)
+            sources = getattr(data, "record_sources", None)
+            if sources is not None:
+                part_sha, part_index, member = sources[index]
+                provenance = Provenance("chatgpt-provisional", part_sha, part_index, cid, member)
+            else:
+                provenance = Provenance("chatgpt-provisional", artifact_sha256, index, cid)
             nodes = []
             for nid, node in sorted(record["mapping"].items()):
                 _string(nid)

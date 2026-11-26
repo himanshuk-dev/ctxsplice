@@ -6,7 +6,7 @@ from pathlib import Path, PurePosixPath
 import re
 import stat
 from zipfile import BadZipFile, ZipFile
-from .models import BridgeError
+from .models import BridgeError, digest
 
 MAX_BYTES = 256 * 1024 * 1024  # Selected JSON payload, not attachment bytes.
 MAX_MEMBERS = 100_000
@@ -39,6 +39,41 @@ def load_json_bytes(raw):
         raise BridgeError("Invalid UTF-8 JSON") from None
 
 
+class ExportRecords(list):
+    """Conversation arrays with per-record input provenance for split exports."""
+
+    def __init__(self):
+        super().__init__()
+        self.record_sources = []
+        self.part_count = 0
+
+
+def _select_conversations(members):
+    single = []
+    numbered = []
+    for member in members:
+        if member.is_dir():
+            continue
+        path = PurePosixPath(member.filename)
+        if path.name == "conversations.json":
+            single.append(member)
+        match = re.fullmatch(r"conversations-(\d{3,})\.json", path.name)
+        if match:
+            numbered.append((int(match[1]), member))
+    if single:
+        if len(single) != 1 or numbered:
+            raise BridgeError("ZIP has ambiguous conversation files; use one complete export")
+        return single, False
+    if not numbered:
+        raise BridgeError("ZIP needs conversations.json or numbered conversations-000.json parts")
+    if len({PurePosixPath(m.filename).parent for _, m in numbered}) != 1:
+        raise BridgeError("Numbered conversation files must share one directory")
+    numbered.sort(key=lambda pair: pair[0])
+    if [number for number, _ in numbered] != list(range(len(numbered))):
+        raise BridgeError("Numbered conversation files must start at 000 without gaps or duplicate numbers")
+    return [member for _, member in numbered], True
+
+
 def read_export(path: Path):
     if path.suffix.lower() == ".zip":
         try:
@@ -49,7 +84,6 @@ def read_export(path: Path):
                 if len(members) > MAX_MEMBERS:
                     raise BridgeError("ZIP exceeds member count limit")
                 names = set()
-                candidates = []
                 for member in members:
                     name = member.filename
                     parts = PurePosixPath(name).parts
@@ -62,19 +96,32 @@ def read_export(path: Path):
                     names.add(name)
                     if member.flag_bits & 1:
                         raise BridgeError("Encrypted ZIP unsupported")
-                    if not member.is_dir() and PurePosixPath(name).name == "conversations.json":
-                        candidates.append(member)
-                if len(candidates) != 1:
-                    raise BridgeError("ZIP must contain exactly one conversations.json")
-                selected = candidates[0]
-                if selected.file_size > MAX_BYTES:
-                    raise BridgeError("conversations.json exceeds the 256 MiB JSON limit")
-                if selected.file_size / max(selected.compress_size, 1) > 200:
-                    raise BridgeError("Selected JSON exceeds compression ratio limit")
-                # Attachments are not opened or expanded; their sizes do not count
-                # toward the JSON budget. ZipFile seeks directly to this member.
-                with archive.open(selected) as stream:
-                    raw = stream.read(MAX_BYTES + 1)
+                selected, split = _select_conversations(members)
+                if sum(member.file_size for member in selected) > MAX_BYTES:
+                    raise BridgeError("Conversation JSON payloads exceed the combined 256 MiB JSON limit")
+                records = ExportRecords()
+                parts = []
+                total_read = 0
+                for member in selected:
+                    if member.file_size / max(member.compress_size, 1) > 200:
+                        raise BridgeError("Selected JSON exceeds compression ratio limit")
+                    # Skip attachment bytes entirely and read one bounded part at a time.
+                    with archive.open(member) as stream:
+                        raw = stream.read(MAX_BYTES - total_read + 1)
+                    total_read += len(raw)
+                    if total_read > MAX_BYTES:
+                        raise BridgeError("Conversation JSON payloads exceed the combined 256 MiB JSON limit")
+                    data = load_json_bytes(raw)
+                    sha = hashlib.sha256(raw).hexdigest()
+                    if not split:
+                        return data, sha
+                    if not isinstance(data, list):
+                        raise BridgeError("Each numbered conversation file must contain an array")
+                    records.extend(data)
+                    records.record_sources.extend((sha, index, member.filename) for index in range(len(data)))
+                    parts.append([member.filename, sha])
+                records.part_count = len(selected)
+                return records, digest(parts)
         except (BadZipFile, RuntimeError, NotImplementedError):
             raise BridgeError("Invalid or unsupported ZIP") from None
     elif path.suffix.lower() == ".json":
