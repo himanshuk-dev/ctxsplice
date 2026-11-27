@@ -1,4 +1,9 @@
-"""Experimental offline candidate. Folder IDs must already exist on the target."""
+"""Offline native chat envelopes; explicit folder IDs require a writable target.
+
+Open WebUI v0.13.4 Settings/Data Controls forwards envelope-level folder_id.
+Sidebar imports instead use the drop target. Keep folder_id outside chat, and
+never infer it from a source project ID or project name.
+"""
 import re
 from ..models import Archive, BridgeError, digest, stable_json
 
@@ -12,7 +17,8 @@ class OpenWebUICandidate:
         ):
             raise BridgeError("Open WebUI folder map must map project IDs to existing folder IDs")
 
-    def _chats(self, archive):
+    def chats(self, archive):
+        """Build native chat envelopes for offline rendering or connected import."""
         names = {p.id:p.name for p in archive.projects}
         chats = []
         for c in archive.conversations:
@@ -41,6 +47,8 @@ class OpenWebUICandidate:
             current = parent(c.current_node)
             if current is None:
                 current = next((nid for nid in reversed(list(retained)) if not children[nid]), next(iter(retained)))
+            # The Settings importer forwards chat and envelope-level folder_id.
+            # Native export's user_id/title/timestamps are not routing requirements.
             chats.append({'id':c.id, 'chat': {'title':c.title, 'models':[],
                 'history':{'messages':messages, 'currentId':current}},
                 'folder_id':self.folder_map.get(c.project_id),
@@ -48,7 +56,7 @@ class OpenWebUICandidate:
         return chats
 
     def render(self, archive):
-        chats = self._chats(archive)
+        chats = self.chats(archive)
         result = {'openwebui-candidate.json':stable_json(chats) + '\n'}
         result['openwebui/candidate-report.json'] = stable_json({
             'input_conversations':len(archive.conversations),
@@ -65,15 +73,23 @@ class OpenWebUICandidate:
                 continue
             slug = re.sub(r'[^a-z0-9]+','-',p.name.lower()).strip('-')[:60] or 'project'
             path = 'openwebui/projects/' + slug + '--' + digest(p.id)[:24] + '.json'
-            chats = self._chats(Archive(conversations,[p]))
+            chats = self.chats(Archive(conversations,[p]))
             result[path] = stable_json(chats) + '\n'
             index.append({'project_id':p.id,'project_name':p.name, 'file':path,
                           'folder_id':self.folder_map.get(p.id), 'conversations':len(chats)})
         result['openwebui/project-index.json'] = stable_json(index) + '\n'
         result['openwebui/IMPORT-GUIDE.md'] = '''# Open WebUI candidate import guide
 
-These files are experimental and have not been validated against your installed
-Open WebUI. Test a small synthetic import in a disposable instance first.
+User-run synthetic tests on Open WebUI v0.13.4 confirmed titles, text, redaction,
+alternative branches, and correct API folder assignment. Refresh the sidebar if
+it has not displayed new membership. This particular output has not been read back
+or verified on your installed target by offline file generation.
+
+For offline file imports, use Settings -> Data Controls -> Import Chats. Sidebar
+background/file-drop import replaces the file's folder_id with the drop target,
+which is null outside a folder. The separate optional connected migration workflow
+can create approved folders, import, and verify using authenticated APIs; generating
+these files alone does not connect or create anything.
 
 Chat imports do not create folders or restore project instructions or knowledge.
 Create the destination folders with the exact project names in project-index.json.

@@ -1,0 +1,112 @@
+[
+  {
+    "id": "synthetic-connected-0",
+    "title": "Synthetic garden conversation",
+    "project_id": "source-garden",
+    "current_node": "b",
+    "mapping": {
+      "root": {
+        "parent": null,
+        "message": null
+      },
+      "u": {
+        "parent": "root",
+        "message": {
+          "author": {
+            "role": "user"
+          },
+          "create_time": 1,
+          "content": {
+            "content_type": "text",
+            "parts": [
+              "Synthetic question 0: contact demo@example.invalid."
+            ]
+          }
+        }
+      },
+      "a": {
+        "parent": "u",
+        "message": {
+          "author": {
+            "role": "assistant"
+          },
+          "create_time": 2,
+          "content": {
+            "parts": [
+              "Use a sunny windowsill."
+            ]
+          }
+        }
+      },
+      "b": {
+        "parent": "u",
+        "message": {
+          "author": {
+            "role": "assistant"
+          },
+          "create_time": 3,
+          "content": {
+            "parts": [
+              "Alternative: use a grow light."
+            ]
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": "synthetic-connected-1",
+    "title": "Synthetic workshop conversation",
+    "project_id": "source-workshop",
+    "current_node": "b",
+    "mapping": {
+      "root": {
+        "parent": null,
+        "message": null
+      },
+      "u": {
+        "parent": "root",
+        "message": {
+          "author": {
+            "role": "user"
+          },
+          "create_time": 1,
+          "content": {
+            "content_type": "text",
+            "parts": [
+              "Synthetic question 1: contact demo@example.invalid."
+            ]
+          }
+        }
+      },
+      "a": {
+        "parent": "u",
+        "message": {
+          "author": {
+            "role": "assistant"
+          },
+          "create_time": 2,
+          "content": {
+            "parts": [
+              "Use a sunny windowsill."
+            ]
+          }
+        }
+      },
+      "b": {
+        "parent": "u",
+        "message": {
+          "author": {
+            "role": "assistant"
+          },
+          "create_time": 3,
+          "content": {
+            "parts": [
+              "Alternative: use a grow light."
+            ]
+          }
+        }
+      }
+    }
+  }
+]

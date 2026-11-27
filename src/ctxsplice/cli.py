@@ -51,7 +51,12 @@ def _write(output, files):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Offline CtxSplice (provisional formats)")
+    argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] == 'migrate':
+        from .migration.cli import main as migrate_main
+        return migrate_main(argv[1:])
+    parser = argparse.ArgumentParser(description="Offline CtxSplice (provisional formats)",
+                                     epilog="Connected migration: ctxsplice migrate --help")
     parser.add_argument("input", type=Path)
     parser.add_argument("--project-map", type=Path)
     parser.add_argument("--privacy-policy", type=Path)
@@ -87,7 +92,7 @@ def main(argv=None):
             OpenWebUICandidate(folders)
         report.update({"dry_run": not args.write, "compatibility": "provisional-synthetic-only",
                        "warnings": sorted(set(warnings + [
-                           "ChatGPT and Open WebUI compatibility is unvalidated",
+                           "ChatGPT compatibility is provisional; Open WebUI v0.13.4 synthetic imports validated, this output is not target-verified",
                            "Privacy filters are incomplete; review all artifacts before sharing",
                            "Opaque IDs and provenance are retained and may be sensitive"]))})
         if args.write:

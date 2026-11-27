@@ -1,0 +1,41 @@
+[
+  {
+    "title": "Synthetic folder regression",
+    "models": [],
+    "history": {
+      "currentId": "reply-b",
+      "messages": {
+        "question": {
+          "id": "question",
+          "parentId": null,
+          "childrenIds": [
+            "reply-a",
+            "reply-b"
+          ],
+          "role": "user",
+          "content": "Plan a synthetic garden.",
+          "timestamp": 1
+        },
+        "reply-a": {
+          "id": "reply-a",
+          "parentId": "question",
+          "childrenIds": [],
+          "role": "assistant",
+          "content": "Use a windowsill.",
+          "timestamp": 2,
+          "done": true
+        },
+        "reply-b": {
+          "id": "reply-b",
+          "parentId": "question",
+          "childrenIds": [],
+          "role": "assistant",
+          "content": "Alternative: use a grow light.",
+          "timestamp": 3,
+          "done": true
+        }
+      }
+    },
+    "folder_id": "synthetic-existing-folder"
+  }
+]

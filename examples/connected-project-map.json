@@ -1,0 +1,11 @@
+{
+  "projects": {
+    "garden": "CtxSplice synthetic garden",
+    "workshop": "CtxSplice synthetic workshop"
+  },
+  "source_projects": {
+    "source-garden": "garden",
+    "source-workshop": "workshop"
+  },
+  "conversations": {}
+}
