@@ -1,7 +1,7 @@
-"""Single-user loopback UI. No external assets, telemetry, or live imports."""
+"""Single-user loopback UI with optional explicitly approved connected migration."""
 import argparse
 import hmac
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 from io import BytesIO
 import json
@@ -19,21 +19,28 @@ from .models import BridgeError, stable_json
 from .pipeline import process
 from .privacy import PrivacyPolicy
 from .exports import select_archive, selection_report, render_files
+from .migration.studio import MigrationSession, handle_get, handle_post
 
 
-class StudioServer(HTTPServer):
-    def __init__(self, port=8765):
+class StudioServer(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self, port=8765, state_dir=None):
         super().__init__(("127.0.0.1", port), StudioHandler)
         self.token = secrets.token_urlsafe(32)
         self.bundle = None
         self.preview_archive = None
         self.preview_report = None
+        self.preview_sha = None
+        self.migration = MigrationSession(self, state_dir)
 
     @property
     def origin(self):
         return f"http://127.0.0.1:{self.server_port}"
 
     def server_close(self):
+        if not self.migration.running:
+            self.migration.close()
         self.bundle = None
         self.preview_archive = None
         self.preview_report = None
@@ -54,8 +61,13 @@ class StudioHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Referrer-Policy", "no-referrer")
-        self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
+        # Chromium sends Origin: null for native POST navigations under
+        # no-referrer. Preserve the origin for our same-origin credential form
+        # without permitting cross-origin referrers or relaxing Origin checks.
+        referrer_policy = "same-origin" if urlsplit(self.path).path == "/" else "no-referrer"
+        self.send_header("Referrer-Policy", referrer_policy)
+        frame_ancestors = "'self'" if urlsplit(self.path).path == '/api/migration/connect' else "'none'"
+        self.send_header("Content-Security-Policy", f"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors {frame_ancestors}; form-action 'self'")
         if content_type == "application/zip":
             self.send_header("Content-Disposition", 'attachment; filename="ctxsplice-export.zip"')
         self.end_headers()
@@ -82,6 +94,9 @@ class StudioHandler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path
         if not self._allowed(api=path.startswith("/api/")):
             return
+        if path.startswith("/api/migration/"):
+            handle_get(self, path)
+            return
         if path == "/api/download":
             if self.server.bundle is None:
                 self._send(409, '{"error":"Preview an archive first"}')
@@ -102,10 +117,26 @@ class StudioHandler(BaseHTTPRequestHandler):
         self._send(200, body, kind)
 
     def do_POST(self):
+        path = urlsplit(self.path).path
+        if path.startswith('/api/migration/'):
+            # Native credential form uses a body CSRF token rather than exposing
+            # the destination credential to frontend JavaScript.
+            if self._allowed(api=path != '/api/migration/connect'):
+                handle_post(self, path)
+            return
+        with self.server.migration.lock:
+            if self.server.migration.running:
+                self._send(409, '{"error":"Migration is running; wait before changing the archive"}')
+                return
+            self._offline_POST()
+
+    def _offline_POST(self):
         if not self._allowed(api=True):
             return
         path = urlsplit(self.path).path
         if path == "/api/reset":
+            self.server.migration.invalidate()
+            self.server.preview_sha = None
             self.server.bundle = None
             self.server.preview_archive = None
             self.server.preview_report = None
@@ -143,6 +174,8 @@ class StudioHandler(BaseHTTPRequestHandler):
         if path != "/api/preview":
             self._send(404, '{"error":"Not found"}')
             return
+        self.server.migration.invalidate()
+        self.server.preview_sha = None
         self.server.bundle = None
         self.server.preview_archive = None
         self.server.preview_report = None
@@ -180,7 +213,7 @@ class StudioHandler(BaseHTTPRequestHandler):
             archive, report = process(archive, policy, config.get("mapping", {}))
             report.update({"dry_run": True, "compatibility": "provisional-synthetic-only",
                            "warnings": sorted(set(warnings + [
-                               "ChatGPT and Open WebUI compatibility is unvalidated",
+                               "ChatGPT compatibility is provisional; Open WebUI v0.13.4 synthetic imports validated, this output is not target-verified",
                                "Privacy filters are incomplete; review artifacts before sharing",
                                "Source identifiers and provenance are retained"]))})
             rendered = MarkdownDestination().render(archive)
@@ -195,6 +228,7 @@ class StudioHandler(BaseHTTPRequestHandler):
             self.server.bundle = buffer.getvalue()
             self.server.preview_archive = archive
             self.server.preview_report = report
+            self.server.preview_sha = sha
             summaries = [{"id": c.id, "title": c.title, "messages": sum(not m.structural for m in c.messages),
                           "branches": len({m.id for m in c.messages} - {m.parent_id for m in c.messages}),
                           "project": c.project_id, "source_project": c.source_project_id}
@@ -223,11 +257,12 @@ class StudioHandler(BaseHTTPRequestHandler):
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Launch the local CtxSplice studio")
     parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument('--migration-state-dir', type=Path, help='Private checkpoint directory for optional connected migrations')
     args = parser.parse_args(argv)
     if not 0 <= args.port <= 65535:
         parser.error("Port must be between 0 and 65535")
     try:
-        with StudioServer(args.port) as server:
+        with StudioServer(args.port, args.migration_state_dir) as server:
             print(f"CtxSplice studio: {server.origin}", flush=True)
             print("Local only. Press Ctrl+C to stop and discard the session.", flush=True)
             server.serve_forever()

@@ -106,3 +106,44 @@ assert.equal(element('download-button').disabled,true);
     result = subprocess.run([NODE, '--input-type=module', '-', str(source)], input=script,
                             text=True,capture_output=True,timeout=10)
     assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.skipif(NODE is None, reason='Node.js is optional for frontend control tests')
+def test_connected_ui_is_opt_in_and_requires_review_without_reading_credential():
+    source = Path(__file__).parents[1] / 'src/ctxsplice/web/app.js'
+    script = r'''
+import fs from 'node:fs';
+import vm from 'node:vm';
+import assert from 'node:assert/strict';
+const elements=new Map(), calls=[], timers=[];
+function node() {return {listeners:{},children:[],value:'',checked:false,hidden:true,disabled:false,textContent:'',
+  addEventListener(e,f){this.listeners[e]=f;},setAttribute(){},removeAttribute(){},append(...v){this.children.push(...v);},
+  replaceChildren(){this.children=[];},focus(){},scrollIntoView(){},classList:{toggle(){},add(){},remove(){}}};}
+function element(id){if(!elements.has(id))elements.set(id,node());return elements.get(id);}
+Object.defineProperty(element('destination-credential'),'value',{get(){throw Error('JS read a destination credential');},set(){}});
+const counts={projects:0,conversations:1,create_folders:0,reuse_folders:0,imports:1,already_migrated:0,conflicts:0,unassigned:1,unsupported:0,reimports:0};
+const context={document:{getElementById:element,querySelector(){return {content:'test'};},createElement:node},window:{matchMedia(){return {matches:true};}},
+  setTimeout(fn){timers.push(fn);},fetch:async(url)=>{calls.push(url);return {ok:true,json:async()=>url.endsWith('status')?
+    {connected:true,version:'0.13.4',identity:'synthetic-identity'}:{plan:{plan_id:'reviewed',ready:true,counts,folders:[],conversations:[]},available_folders:[]}};}};
+vm.createContext(context);vm.runInContext(fs.readFileSync(process.argv[2],'utf8'),context);
+assert.equal(calls.length,0,'Loading the studio must not connect automatically');
+element('destination-form').listeners.submit();
+assert.equal(calls.length,0,'Credential submission must be native rather than read into a fetch body');
+await timers.shift()();
+await context.refreshConnection();
+element('project-filter').value='all';
+context.renderPreview({report:{output_conversations:1,redactions:0,duplicates:0,excluded:0,warnings:[],unmapped:1},
+  source_projects:[],projects:[],files:3,conversations:[{id:'one',title:'Synthetic',source_project:null,project:null,messages:1,branches:1}]});
+await element('migration-preview').listeners.click();
+assert.equal(element('migration-review').hidden,false);
+assert.equal(element('migration-execute').disabled,true);
+element('migration-approve').checked=true;element('migration-approve').listeners.change();
+assert.equal(element('migration-execute').disabled,false);
+element('clear-all').listeners.click();
+assert.equal(element('migration-review').hidden,true);
+assert.equal(element('migration-execute').disabled,true,'Changing the selection invalidates approval');
+assert.ok(!calls.some(url=>url.endsWith('execute')));
+'''
+    result = subprocess.run([NODE, '--input-type=module', '-', str(source)], input=script,
+                            text=True, capture_output=True, timeout=10)
+    assert result.returncode == 0, result.stderr

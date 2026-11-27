@@ -22,6 +22,7 @@ function progress(stage) {
   }
 }
 function invalidate() {
+  invalidateMigration();
   revision++;
   downloadable = false;
   $('results').hidden = true;
@@ -31,6 +32,7 @@ function invalidate() {
 }
 function choose(file) {
   if (busy) return;
+  migrationChoices = {};
   error('');
   invalidate();
   selectedFile = null;
@@ -106,6 +108,7 @@ function renderPreview(data) {
     block.append(number, caption); $('stats').append(block);
   }
   previewData = data;
+  $('connected-panel').hidden = false;
   selectedConversationIds = new Set(data.conversations.map(c => c.id));
   page = 0;
   $('project-filter').replaceChildren();
@@ -175,6 +178,7 @@ function renderConversations() {
 }
 function updateSelectionSummary() {
   if (!previewData) return;
+  migrationSelectionChanged();
   const chosen = previewData.conversations.filter(c => selectedConversationIds.has(c.id));
   const linked = chosen.filter(c => c.source_project !== null).length;
   $('selection-summary').textContent = `${chosen.length} selected for download · ${linked} project-linked · ${chosen.length - linked} without a source project link`;
@@ -243,3 +247,136 @@ function view(guide) {
 $('studio-tab').addEventListener('click', () => view(false));
 $('guide-tab').addEventListener('click', () => view(true));
 progress(1);
+
+// Connected mode is opt-in. The credential form submits natively to Python;
+// JavaScript never reads the destination credential or stores it in web storage.
+let migrationPlan = null;
+let migrationChoices = {};
+let migrationSelection = '';
+let migrationRunning = false;
+let migrationConnected = false;
+$('destination-csrf').value = token;
+function invalidateMigration() {
+  migrationPlan = null;
+  $('migration-review').hidden = true;
+  $('migration-approve').checked = false;
+  $('migration-execute').disabled = true;
+}
+function migrationSelectionChanged() {
+  const signature = JSON.stringify([...selectedConversationIds].sort());
+  if (signature !== migrationSelection) {migrationSelection = signature; invalidateMigration();}
+}
+async function migrationRequest(path, body) {
+  const response = await fetch('/api/migration/' + path, body === undefined ? {headers:headers()} :
+    {method:'POST', headers:{...headers(),'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || 'Connected migration request failed.');
+  return data;
+}
+async function refreshConnection(attempt=0) {
+  try {
+    const state = await migrationRequest('status');
+    migrationConnected = state.connected;
+    $('migration-options').hidden = !state.connected;
+    $('connection-status').textContent = state.connected ? `Connected · Open WebUI ${state.version} · destination ${state.identity.slice(0,12)}` : state.error || 'Not connected.';
+    $('migration-manifest').disabled = !state.connected;
+    if (!state.connected && !state.error && attempt < 10) setTimeout(()=>refreshConnection(attempt+1),500);
+  } catch (e) {error(e.message);}
+}
+$('destination-form').addEventListener('submit', () => {
+  migrationChoices = {};
+  migrationConnected = false;
+  $('migration-options').hidden = true;
+  invalidateMigration();
+  $('connection-status').textContent = 'Testing destination authentication and folder discovery…';
+  $('connection-result').hidden = false;
+  // Native submission serializes the form before the next task. Clear its visible
+  // password control without ever retrieving the password value in this script.
+  setTimeout(() => {$('destination-credential').value = ''; refreshConnection();},250);
+});
+$('disconnect-button').addEventListener('click', async () => {
+  try {
+    await migrationRequest('disconnect', {});
+    migrationConnected = false; invalidateMigration();
+    $('migration-options').hidden = true;
+    $('destination-credential').value = '';
+    $('connection-status').textContent = 'Disconnected. Backend credential cleared.';
+  } catch(e) {error(e.message);}
+});
+for (const id of ['create-folders','allow-unmapped','request-reimport']) $(id).addEventListener('change',invalidateMigration);
+function approveMigration() {
+  $('migration-execute').disabled = migrationRunning || !migrationPlan?.ready || !$('migration-approve').checked ||
+    (migrationPlan.counts.reimports > 0 && !$('reimport-confirm').checked);
+}
+$('migration-approve').addEventListener('change',approveMigration);
+$('reimport-confirm').addEventListener('change',approveMigration);
+$('migration-preview').addEventListener('click', async () => {
+  if (!migrationConnected || migrationRunning) return;
+  invalidateMigration(); error('');
+  $('migration-preview').disabled = true;
+  try {
+    const ids = [...selectedConversationIds];
+    const projects = new Set(previewData.conversations.filter(c=>selectedConversationIds.has(c.id)).map(c=>c.project));
+    const choices = Object.fromEntries(Object.entries(migrationChoices).filter(([pid])=>projects.has(pid)));
+    const data = await migrationRequest('plan', {conversation_ids:ids, folder_choices:choices,
+      create_missing:$('create-folders').checked, allow_unmapped:$('allow-unmapped').checked,
+      reimport:$('request-reimport').checked ? ids : []});
+    migrationPlan = data.plan;
+    const counts = migrationPlan.counts;
+    $('migration-counts').textContent = `${counts.projects} projects · ${counts.conversations} chats · ${counts.create_folders} folders to create · ${counts.reuse_folders} to reuse · ${counts.imports} imports · ${counts.already_migrated} already migrated · ${counts.conflicts} conflicts · ${counts.unassigned} unassigned · ${counts.unsupported} unsupported`;
+    $('migration-folders').replaceChildren();
+    for (const operation of migrationPlan.folders) {
+      const row = document.createElement('tr');
+      const label = document.createElement('td'); label.textContent = `${operation.name || 'Unresolved'} · ${operation.project_id}`;
+      const destination = document.createElement('td');
+      const chooser = document.createElement('select'); chooser.setAttribute('aria-label',`Destination folder for ${operation.name || operation.project_id}`);
+      for (const [value,text] of [['','Review automatic choice'],['create','Create missing folder'],...data.available_folders.map(f=>[f.id,`${f.name} · ${f.id}`])]) {
+        const option = document.createElement('option'); option.value=value;option.textContent=text;chooser.append(option);
+      }
+      chooser.value = migrationChoices[operation.project_id] || operation.folder_id || (operation.action === 'create' ? 'create' : '');
+      chooser.addEventListener('change',()=>{migrationChoices[operation.project_id]=chooser.value;invalidateMigration();});
+      destination.append(chooser);
+      const action = document.createElement('td'); action.textContent=operation.action;
+      row.append(label,destination,action);$('migration-folders').append(row);
+    }
+    $('migration-conflicts').replaceChildren();
+    for (const op of [...migrationPlan.folders,...migrationPlan.conversations].filter(o=>o.action==='conflict')) {
+      const item=document.createElement('li'); item.textContent=`${op.project_id || op.conversation_id}: ${op.reason}`;$('migration-conflicts').append(item);
+    }
+    $('reimport-confirm-label').hidden = counts.reimports === 0;
+    $('reimport-confirm').checked = false;
+    $('migration-review').hidden = false; approveMigration();
+  } catch(e) {error(e.message);}
+  finally {$('migration-preview').disabled=false;}
+});
+async function pollMigration() {
+  try {
+    const status = await migrationRequest('status');
+    const stageCounts = status.totals || {};
+    $('migration-progress').hidden=false;
+    $('migration-progress').textContent = `Folder creations: ${stageCounts.folder_creation || 0} · Folder mappings: ${stageCounts.folder_mapping || 0} · Import attempts: ${stageCounts.import || 0} · Verification checks: ${stageCounts.verification || 0}`;
+    if (status.running) {setTimeout(pollMigration,700);return;}
+    migrationRunning=false; invalidateMigration();
+    $('migration-preview').disabled=false;
+    if (status.report) {
+      $('migration-progress').textContent += ` · ${status.report.status}. ${JSON.stringify(status.report.counts || {})}`;
+      if (status.report.error) $('migration-progress').textContent += ` ${typeof status.report.error === 'string' ? status.report.error : status.report.error.message}`;
+      $('migration-report').disabled=false;$('migration-manifest').disabled=false;
+    }
+  } catch(e) {migrationRunning=false;error(e.message);$('migration-preview').disabled=false;}
+}
+$('migration-execute').addEventListener('click',async()=>{
+  if (!migrationPlan || !$('migration-approve').checked || migrationRunning) return;
+  migrationRunning=true;approveMigration();$('migration-preview').disabled=true;
+  try {
+    await migrationRequest('execute',{plan_id:migrationPlan.plan_id,confirm_reimport:$('reimport-confirm').checked,batch_size:1});
+    await pollMigration();
+  } catch(e) {migrationRunning=false;error(e.message);approveMigration();$('migration-preview').disabled=false;}
+});
+for (const kind of ['report','manifest']) $('migration-'+kind).addEventListener('click',async()=>{
+  try {
+    const data=await migrationRequest(kind);
+    const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)+'\n'],{type:'application/json'}));
+    const a=document.createElement('a');a.href=url;a.download='ctxsplice-migration-'+kind+'.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+  } catch(e) {error(e.message);}
+});
