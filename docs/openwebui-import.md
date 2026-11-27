@@ -51,6 +51,28 @@ ctxsplice /path/to/export.zip \
   --write --output ./selected-projects
 ```
 
+## Open WebUI v0.13.4 import route
+
+Use **Settings → Data Controls → Import Chats** for file-based folder mappings.
+The published v0.13.4 Settings importer forwards `folder_id` from the outer native
+chat envelope. Sidebar file import/drag-and-drop uses the drop-target folder ID
+instead: importing into the sidebar background clears the file's folder ID.
+
+The existing CtxSplice candidate already has the correct native-style envelope.
+Do not move `folder_id` inside `chat`, copy source-user IDs, or invent bookkeeping
+timestamps to make a file look more like a native export. Those changes are not
+required by the published Settings importer. The backend independently checks that
+the importing user can write to the folder and clears inaccessible references.
+
+User-run synthetic tests confirmed titles, text, redaction, alternative branches,
+manual assignment persistence, and automatic folder assignment through the API.
+The browser forwarded the mapped ID and the backend returned it correctly; the
+sidebar needed refreshing. See the [investigation follow-up](openwebui-v0.13.4-investigation.md).
+
+For approved automatic folder creation and direct verified import, use the separate
+[connected migration workflow](connected-migration.md). The following steps apply
+to offline files; file generation itself never connects to a target.
+
 ## Validate before using real conversations
 
 Candidate compatibility remains provisional. In a disposable instance running the
@@ -58,7 +80,8 @@ same version as your intended target, manually test a synthetic conversation wit
 alternative branches, one named folder, and the folder-ID map. Check the displayed
 name, membership, branch navigation, persistence, and user isolation. Back up the
 target and review redacted outputs before any separately authorized real import.
-No imports or target folder creation are performed by CtxSplice.
+Offline file export performs no imports or target folder creation. Connected
+migration can do both only after a reviewed plan is approved.
 
 Import either `openwebui-candidate.json` or the separate project chat files, never
 both. Do not import the ZIP, canonical archive, or project index as chat JSON.

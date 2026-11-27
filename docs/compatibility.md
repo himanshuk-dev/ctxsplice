@@ -4,17 +4,22 @@
 | --- | --- | --- |
 | ChatGPT array/mapping parser | Invented fixtures only | Provisional |
 | Project association via `project_id` or `conversation_template_id` with `g-p-` prefix | Export metadata inspected locally; synthetic regression tests | Provisional |
-| Open WebUI history candidate | Invented fixture contract only | Experimental |
+| Open WebUI v0.13.4 titles, user/assistant text, redaction, alternative branches | User-reported synthetic imports on a disposable instance | Confirmed for those tests; broader compatibility provisional |
+| Open WebUI v0.13.4 manual folder assignment and persistence | User-reported assignment and Docker restart test | Confirmed for those tests |
+| Open WebUI v0.13.4 automatic mapped-folder assignment | User confirmed request and response folder IDs, and membership after refreshing sidebar | Confirmed for synthetic file-import tests |
+| Connected authentication, discovery, read-only planning | Actual browser/API validation on disposable v0.13.4 | Confirmed through the two-project plan; no writes approved |
+| Connected folder creation, import, verification, resume | Synthetic HTTP mock integration tests | Implemented; full live execution/rerun/restart acceptance remains pending |
+| Open WebUI v0.13.4 native envelope and explicit folder-ID forwarding | Local regressions plus actual pinned-source and served-build frontend functions with captured API | Source-contract validated; not live target acceptance |
 | Markdown/canonical local outputs | Automated local tests | Implemented |
-| Installed target import, persistence, permissions | Not performed | Unvalidated |
+| User isolation, shared-folder permissions, other installed versions | Not tested | Unverified |
 
-There is no claim of compatibility with any installed Open WebUI version. The
+The v0.13.4 evidence is scoped to the synthetic capabilities listed above. The
 candidate retains user/assistant parent/children/current-node history. Structural
 and other-role nodes are omitted from candidates, with surviving nodes reconnected
 through their ancestors; canonical JSON and Markdown retain the complete graph.
 Names are included in metadata and an external project index. Optional explicit
-folder IDs refer to existing, writable destination folders; no folder creation is
-performed. The canonical sidecar remains the authoritative provenance record.
+folder IDs in offline files refer to existing, writable destination folders.
+Connected mode can create missing named folders only after plan approval. The canonical sidecar remains the authoritative provenance record.
 
 Before using real data:
 
@@ -29,7 +34,9 @@ Before using real data:
 6. Review a dry run and every redacted artifact before any separately authorized
    real import. Keep the original archive and a rollback plan outside this tool.
 
-These are future validation steps, not actions performed by this package.
+These are validation gates, not actions performed by this package. Some v0.13.4
+synthetic steps have been completed by the user as recorded above; offline file export still performs no live imports. The separate optional connected
+workflow requires explicit authentication, a reviewed plan, and approval.
 
 ## Numbered ChatGPT conversation files
 
@@ -57,7 +64,32 @@ No private exports or identifiers are included in the repository or tests.
 The official import documentation states that chat imports do not create folders
 or restore folder settings. Folder IDs are kept only when the target folder exists
 and is writable. Separate project candidate files and a named index support manual
-batch assignment. This behavior was checked against documentation; import,
-persistence, and user isolation have not been tested on an installed target.
+batch assignment. The v0.13.4 Settings importer preserves outer-envelope folder
+IDs; sidebar background imports replace them with null. User-run tests confirmed
+manual membership persistence and correct automatic API folder assignment after
+refresh. Cross-user isolation has not been live-tested. See the
+[v0.13.4 investigation](openwebui-v0.13.4-investigation.md).
 
 https://docs.openwebui.com/features/chat-conversations/data-controls/import-export/
+
+## Connected API profile: 0.13.4
+
+See [connected migration](connected-migration.md) for exact routes and request
+contracts. Contracts were reviewed against the pinned public source:
+
+- [Folder router](https://github.com/open-webui/open-webui/blob/v0.13.4/backend/open_webui/routers/folders.py)
+- [Folder forms](https://github.com/open-webui/open-webui/blob/v0.13.4/backend/open_webui/models/folders.py)
+- [Chat import model and persistence](https://github.com/open-webui/open-webui/blob/v0.13.4/backend/open_webui/models/chats.py)
+- [Chat router](https://github.com/open-webui/open-webui/blob/v0.13.4/backend/open_webui/routers/chats.py)
+- [Bearer/API-key authentication and restrictions](https://github.com/open-webui/open-webui/blob/v0.13.4/backend/open_webui/utils/auth.py)
+
+Folder creation accepts name/data/meta/parent_id; CtxSplice submits only a verified
+name and creates root folders. Folder detail responses expose write_access. Chat
+imports accept native envelopes; full user chat export is NDJSON and used only for
+uncertain-marker reconciliation. Other versions fail closed. Supporting a new
+version requires a source/API review, an explicit client profile update, synthetic
+contract tests, and disposable acceptance; do not simply widen the version gate.
+
+Source transformations still omit attachments, unsupported roles in candidates,
+project instructions, knowledge, and memory. User-run previous file-import tests
+do not by themselves validate the new full connected executor or restart recovery.

@@ -2,11 +2,12 @@
 
 **Move your AI history. Keep your context.**
 
-CtxSplice is an offline migration toolkit with a local browser UI and Python CLI.
-Convert AI conversation exports into
-portable JSON and Markdown. Preserve conversation branches and provenance, remove
-duplicates, apply privacy filters, and organize conversations with explicit project
-mappings—all on your own machine.
+CtxSplice is a local-first migration toolkit with a browser UI and Python CLI.
+Convert AI conversation exports into portable JSON and Markdown, or optionally
+connect to Open WebUI for reviewed migration. Preserve conversation branches and
+provenance, remove duplicates, apply privacy filters, and organize conversations with explicit project
+mappings. Offline processing stays on your machine; connected migration sends
+only the selected processed conversations to your approved destination.
 
 ![CtxSplice migration studio](docs/images/studio-desktop.jpg)
 
@@ -19,15 +20,22 @@ mappings—all on your own machine.
 - Redact matching text and exclude selected conversations or projects.
 - Preview migration counts with a dry run before writing local files.
 - Export Markdown and a platform-independent JSON archive.
+- Plan and approve Open WebUI folder creation and selected-conversation imports.
+- Verify destination records and resume tracked migrations without blind retries.
 
 ## Compatibility
 
-CtxSplice is **pre-alpha**. The ChatGPT source adapter and experimental Open WebUI
-output are tested against synthetic fixtures. Compatibility with real ChatGPT
-exports and installed Open WebUI versions has not yet been validated.
+CtxSplice is **pre-alpha**. Broad ChatGPT export compatibility remains provisional.
+Synthetic Open WebUI **v0.13.4** tests confirmed candidate titles, user/assistant
+text, redaction, alternate branches, folder assignment, and persistence of manually
+assigned folders. The connected workflow has automated mock-API coverage and live
+validation of authentication, folder discovery, and a two-project read-only plan.
+**Live connected execution, rerun duplicate prevention, and post-restart persistence
+are still pending acceptance.** Other Open WebUI versions are currently rejected.
 
 Markdown and canonical JSON are the primary outputs. Open WebUI output is a
-candidate format for development and validation, **not a supported import format**.
+candidate format scoped to the tested user/assistant history contract; broader
+role, attachment, and version compatibility remains provisional.
 See the [compatibility guide](docs/compatibility.md) for supported shapes and limits.
 
 ## Installation
@@ -57,7 +65,9 @@ configure privacy and project mapping, preview the results, and download a ZIP
 containing Markdown, canonical JSON, and a report. Try the included synthetic
 sample to explore the workflow without using your own data.
 
-The responsive UI runs locally with no external assets, accounts, or telemetry.
+The responsive UI uses bundled assets, requires no CtxSplice account, and has no
+telemetry. Offline export makes no destination connection; connected migration is
+a separate explicit action.
 Uploads are processed through a private temporary file that is removed after
 parsing. The prepared output ZIP stays in server memory until you remove the file,
 preview another archive, or stop the server with Ctrl+C. It is saved only when you
@@ -77,7 +87,9 @@ JSON still use memory; the JSON limit is not a total RAM cap.
 Use `ctxsplice-ui --port 8766` if the default port is occupied. This is a
 single-user local studio: use one active tab and do not expose or proxy it to a
 network. Refreshing the browser does not clear server memory; remove the selected
-file or stop the server to discard a session.
+file or stop the server to discard its preview. Saved migration checkpoints are
+separate persistent files; disconnect clears the destination credential from the
+backend session.
 
 ## Choose what to export
 
@@ -103,19 +115,64 @@ ctxsplice /path/to/export.zip --project-map /path/to/project-map.json \
   --project-linked-only --write --output ./project-output
 ```
 
-## Open WebUI project names
+## Optional automatic migration
+
+CtxSplice can connect to **Open WebUI 0.13.4**, discover existing folders, plan
+missing project-folder creation, import selected chats after approval, and verify
+folder membership and branches. Existing offline exports remain available.
+
+In the studio, preview your export and load its project-name map, select chats,
+then use **Optional · Connected migration**. Enter the destination URL and an
+Open WebUI API key from **Settings → Account → API Keys**. API keys must be enabled
+for the account; endpoint restrictions must permit the documented routes. The
+v0.13.4 identity probe also requires its user-status feature to be enabled.
+Test the connection, preview the plan, resolve folder conflicts, and approve the calculated operations. There are no
+connections or destination writes on page load. Keep the private migration state
+so later runs can verify and skip already migrated chats.
+
+CLI preview (prompts securely for an Open WebUI credential in a terminal):
+
+```sh
+ctxsplice migrate --input /path/to/export.zip \
+  --destination-url https://openwebui.example \
+  --project-map /path/to/project-map.json \
+  --manifest /path/to/private/migration.json --dry-run
+```
+
+Execute the same arguments with `--execute --approve PLAN_ID_FROM_REVIEW` after
+reviewing the actual plan. Noninteractive credentials use
+`CTXSPLICE_OPENWEBUI_TOKEN`; never put credentials in a URL or report.
+
+HTTPS is required by default. Unencrypted private-network testing requires an
+explicit opt-in. Timeouts do not trigger automatic POST retries. Unknown outcomes
+must be reconciled or explicitly reviewed; no global exactly-once guarantee is
+claimed. No existing destination data is automatically deleted or renamed.
+
+See the [connected migration guide](docs/connected-migration.md) for authentication,
+CLI options, conflict resolution, recovery, manifests, and opt-in live tests.
+Try [two invented conversations](examples/connected-synthetic.json) with their
+[project map](examples/connected-project-map.json) before any real data.
+
+## Offline Open WebUI files and project names
 
 Enable **Open WebUI candidate** in the preview's export settings to include a
 combined chat JSON, separate JSON files per mapped project, a project index with
 names, and an import guide. These artifacts remain experimental until checked
 against your installed target.
 
-**Importing chats does not create Open WebUI folders.** Create the named folders
-first. To route chats automatically, supply a separate map of canonical project
-IDs to existing, writable Open WebUI folder IDs in the advanced export settings
+**Importing chat JSON files does not create Open WebUI folders.** For offline
+imports, create the named folders first. The optional connected workflow above
+can create approved missing folders through the API. To route offline imports
+automatically, supply a separate map of canonical project IDs to existing, writable Open WebUI folder IDs in the advanced export settings
 (or `--openwebui-folder-map` on the CLI). ChatGPT project IDs are not destination
 folder IDs. A folder ID that is absent or inaccessible may be discarded by the
 target, leaving chats outside folders.
+
+For offline file imports on v0.13.4, use **Settings → Data Controls → Import
+Chats**. Sidebar background import replaces the file's folder ID with no folder.
+API responses and subsequent chat reads are authoritative; refresh the sidebar if
+it has not yet displayed a correct assignment. See the
+[v0.13.4 investigation and follow-up](docs/openwebui-v0.13.4-investigation.md).
 
 Without a folder map, import one project JSON at a time and move that batch into
 the matching named folder. Import the combined candidate **or** the separate files,
@@ -154,11 +211,13 @@ ctxsplice /path/to/conversations.json --dry-run
 ctxsplice /path/to/export.zip --dry-run
 ```
 
-Dry run is the default. It writes nothing, even when `--output` is supplied, and
+For the offline command, dry run is the default. It writes nothing, even when
+`--output` is supplied, and
 prints aggregate counts for duplicates, exclusions, redactions, and unmapped chats.
 Reports and errors omit source text, titles, paths, and raw identifiers.
 Use `ctxsplice --help` for all options. Exit codes are `0` for success and `2` for
-validation or I/O errors.
+validation or I/O errors. Connected `migrate --dry-run` performs destination reads
+only but initializes a private local manifest; it is documented separately above.
 
 ## Output files
 
@@ -203,7 +262,8 @@ source conversation IDs. An explicit `null` override leaves a conversation
 unmapped. Unknown destination IDs fail validation.
 
 Unmapped conversations are retained and counted. Mapping records organization in
-the canonical archive; it does not create folders or projects in another platform.
+the canonical archive; a project map alone does not create destination folders.
+Connected migration uses those verified names to plan folder creation after approval.
 Source associations are read from `project_id`, or from `conversation_template_id`
 when it starts with `g-p-`. Custom GPT references beginning with `g-` are not
 classified as projects. Conflicting project references fail validation. This field
@@ -273,8 +333,9 @@ archive contains your complete history.
 Duplicate JSON keys, non-finite numbers, dangling parent links, and cycles are rejected.
 
 Unknown metadata and non-text content are not preserved. Keep an untouched original
-export separately. CtxSplice prepares local artifacts and does not connect to
-platform accounts or perform live imports.
+export separately. Offline mode prepares local artifacts without connecting to
+platform accounts. Connected mode requires authentication, a reviewed plan, and
+explicit approval before destination writes.
 
 On POSIX systems, new output files use permissions `0600` and directories `0700`.
 Use a private output location. Interrupted writes may leave staging files or partial
@@ -290,7 +351,10 @@ do not define identity; provenance is merged for duplicates.
 Filtering runs after deduplication so different conversations are not merged when
 redaction produces identical text. Output IDs derive from pre-redaction identity.
 The same input and configuration produce deterministic artifacts. Existing target
-history is not inspected or deduplicated.
+history is not globally deduplicated. Connected migration separately verifies
+records tracked in its preserved manifest and reconciles uncertain imports using
+migration markers. Imports made outside CtxSplice or without that manifest are not
+automatically detected; no global exactly-once guarantee is claimed.
 
 ## Development
 

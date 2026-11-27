@@ -52,7 +52,8 @@ using the Python standard library. `POST /api/preview` passes a bounded upload t
 the existing reader, source adapter, and processing pipeline, then renders an
 in-memory ZIP. `GET /api/download` returns that ZIP; `POST /api/reset` drops it.
 The API requires the per-launch token injected into the local page. There is no
-persistent database, user account, network integration, or frontend build step.
+persistent database, CtxSplice user account, or frontend build step. Optional
+network integration is isolated in the connected layer described below.
 All displayed archive-derived strings are inserted using `textContent`.
 
 Numbered ZIP parts are represented by an `ExportRecords` list carrying per-record
@@ -62,3 +63,51 @@ sequentially in numeric order under one combined JSON byte budget. A determinist
 digest of ordered member names and hashes identifies the bundle, while individual
 provenance retains the actual part hashes. Single-file provenance keeps the raw
 payload hash and a null source member. The schema-v1 optional field is additive.
+
+## Optional connected layer
+
+```text
+processed canonical archive -> selected subset -> existing Open WebUI adapter
+                                                      |
+                                            plan (destination GETs)
+                                                      |
+                                        exact plan approval + state lock
+                                                      |
+                              folders -> import batches -> authenticated readback
+                                                      |
+                                     atomic private manifest + migration report
+```
+
+`connectors/base.py` defines a structural client boundary. The version-scoped
+standard-library `OpenWebUIClient` owns authentication/transport, safe retries,
+folder/chat APIs, and marker reconciliation. No credentials enter canonical models
+or the processing pipeline. The first target profile is exactly version 0.13.4.
+
+`migration/engine.py` creates deterministic, message-body-free plans from a fixed
+manifest and destination snapshot. It reuses the existing candidate serializer.
+Execution checks the plan hash, selected archive, account, and manifest revision,
+then durably records pending operations before sending POSTs. It captures actual
+folder/chat IDs and verifies owner, folder, title, supported text/timestamps and
+all retained graph links/current node by GET. The existing pipeline deduplicates
+within a source run; manifests add destination-aware tracking across migrations.
+
+`migration/manifest.py` provides schema/identity checks, private atomic checkpoints,
+flushes and exclusive lock files. Unknown import outcomes are reconciled by a saved
+marker in the user's NDJSON export, never blindly retried. Uncertain folder creation
+requires an explicit folder choice. This provides conservative duplicate prevention
+within preserved state, not distributed exactly-once delivery or automatic rollback.
+
+`migration/cli.py` adds `ctxsplice migrate` without replacing the original command.
+`migration/studio.py` adapts the same engine to the existing UI. The loopback server
+uses request threads plus one background migration worker so progress can be read;
+a session lock prevents preview/reset/connection changes during execution. This is
+still a single-user tool, not a public multi-user web service. Credential submission
+is a native same-origin form with CSRF protection; JavaScript never reads the
+password input and receives no destination token. A connection is never automatic.
+
+Local routes: native `POST /api/migration/connect`, JSON `POST` plan/execute/disconnect,
+and authenticated `GET` status/report/manifest. Offline export routes remain intact.
+The current browser download uses `POST /api/export` for selected files; legacy
+`GET /api/download` returns the full cached preview bundle. Downloaded manifest
+state can be backed up only when execution has stopped. Defaults and detailed
+recovery semantics are in [connected-migration.md](connected-migration.md).
