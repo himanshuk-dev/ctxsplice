@@ -92,7 +92,7 @@ def main(argv=None):
             OpenWebUICandidate(folders)
         report.update({"dry_run": not args.write, "compatibility": "provisional-synthetic-only",
                        "warnings": sorted(set(warnings + [
-                           "ChatGPT compatibility is provisional; Open WebUI v0.13.4 synthetic imports validated, this output is not target-verified",
+                           "Open WebUI v0.13.4 API connection, named folder creation, and conversation transfer verified with synthetic data. This preview has not been migrated or destination-verified. ChatGPT export compatibility remains provisional.",
                            "Privacy filters are incomplete; review all artifacts before sharing",
                            "Opaque IDs and provenance are retained and may be sensitive"]))})
         if args.write:
