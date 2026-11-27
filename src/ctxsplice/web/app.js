@@ -246,6 +246,8 @@ function view(guide) {
 }
 $('studio-tab').addEventListener('click', () => view(false));
 $('guide-tab').addEventListener('click', () => view(true));
+$('connected-guide-button').addEventListener('click', () => view(true));
+$('guide-return-button').addEventListener('click', () => view(false));
 progress(1);
 
 // Connected mode is opt-in. The credential form submits natively to Python;

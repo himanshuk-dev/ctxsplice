@@ -122,7 +122,7 @@ function node() {return {listeners:{},children:[],value:'',checked:false,hidden:
 function element(id){if(!elements.has(id))elements.set(id,node());return elements.get(id);}
 Object.defineProperty(element('destination-credential'),'value',{get(){throw Error('JS read a destination credential');},set(){}});
 const counts={projects:0,conversations:1,create_folders:0,reuse_folders:0,imports:1,already_migrated:0,conflicts:0,unassigned:1,unsupported:0,reimports:0};
-const context={document:{getElementById:element,querySelector(){return {content:'test'};},createElement:node},window:{matchMedia(){return {matches:true};}},
+const context={document:{getElementById:element,querySelector(){return {content:'test'};},createElement:node},window:{matchMedia(){return {matches:true};},scrollTo(){}},
   setTimeout(fn){timers.push(fn);},fetch:async(url)=>{calls.push(url);return {ok:true,json:async()=>url.endsWith('status')?
     {connected:true,version:'0.13.4',identity:'synthetic-identity'}:{plan:{plan_id:'reviewed',ready:true,counts,folders:[],conversations:[]},available_folders:[]}};}};
 vm.createContext(context);vm.runInContext(fs.readFileSync(process.argv[2],'utf8'),context);
@@ -143,6 +143,14 @@ element('clear-all').listeners.click();
 assert.equal(element('migration-review').hidden,true);
 assert.equal(element('migration-execute').disabled,true,'Changing the selection invalidates approval');
 assert.ok(!calls.some(url=>url.endsWith('execute')));
+const beforeGuide = calls.length;
+element('connected-guide-button').listeners.click();
+assert.equal(element('guide-view').hidden,false);
+assert.equal(element('studio-view').hidden,true);
+element('guide-return-button').listeners.click();
+assert.equal(element('studio-view').hidden,false);
+assert.equal(element('guide-view').hidden,true);
+assert.equal(calls.length,beforeGuide,'Guide navigation must not connect or migrate');
 '''
     result = subprocess.run([NODE, '--input-type=module', '-', str(source)], input=script,
                             text=True, capture_output=True, timeout=10)
