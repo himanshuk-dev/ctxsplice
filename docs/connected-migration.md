@@ -245,8 +245,10 @@ perform housekeeping internally; CtxSplice does not submit mutation requests.
 Automated tests use invented fixtures and loopback mock HTTP APIs. They cover
 planning, folder conflicts/reuse/creation, permissions, timeouts and lost responses,
 partial failures, exact-plan approval, owner/folder/content/branch verification,
-manifest locks, reruns, and native-form credential handling. These are not a claim
-that the full connected workflow has passed against a live installed target.
+manifest locks, reruns, and native-form credential handling. A subsequent live
+v0.13.4 run created two named folders and imported their associated conversations;
+the saved result verified both by API read-back. Live rerun duplicate prevention
+and post-restart persistence remain unverified.
 
 ### Explicit disposable live acceptance
 

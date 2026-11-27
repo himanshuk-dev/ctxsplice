@@ -7,8 +7,9 @@
 | Open WebUI v0.13.4 titles, user/assistant text, redaction, alternative branches | User-reported synthetic imports on a disposable instance | Confirmed for those tests; broader compatibility provisional |
 | Open WebUI v0.13.4 manual folder assignment and persistence | User-reported assignment and Docker restart test | Confirmed for those tests |
 | Open WebUI v0.13.4 automatic mapped-folder assignment | User confirmed request and response folder IDs, and membership after refreshing sidebar | Confirmed for synthetic file-import tests |
-| Connected authentication, discovery, read-only planning | Actual browser/API validation on disposable v0.13.4 | Confirmed through the two-project plan; no writes approved |
-| Connected folder creation, import, verification, resume | Synthetic HTTP mock integration tests | Implemented; full live execution/rerun/restart acceptance remains pending |
+| Connected authentication, discovery, planning | Actual browser/API validation on disposable v0.13.4 | Confirmed |
+| Connected folder creation, associated conversation import, read-back verification | User-completed live run corroborated by saved verified result: two mapped folders and two verified chats, matching the synthetic fixtures | Live-verified on v0.13.4 |
+| Connected rerun duplicate prevention, resume, post-restart persistence | Synthetic HTTP mock integration tests; no live rerun/restart evidence supplied | Implemented; live acceptance remains unverified |
 | Open WebUI v0.13.4 native envelope and explicit folder-ID forwarding | Local regressions plus actual pinned-source and served-build frontend functions with captured API | Source-contract validated; not live target acceptance |
 | Markdown/canonical local outputs | Automated local tests | Implemented |
 | User isolation, shared-folder permissions, other installed versions | Not tested | Unverified |
@@ -92,4 +93,6 @@ contract tests, and disposable acceptance; do not simply widen the version gate.
 
 Source transformations still omit attachments, unsupported roles in candidates,
 project instructions, knowledge, and memory. User-run previous file-import tests
-do not by themselves validate the new full connected executor or restart recovery.
+do not by themselves validate connected restart recovery. A subsequent live
+connected run completed folder creation and associated imports with verified
+read-back results; rerun/restart persistence still needs its own acceptance check.

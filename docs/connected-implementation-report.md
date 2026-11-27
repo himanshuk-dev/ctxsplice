@@ -10,8 +10,10 @@ was skipped** because its explicit live flag/credential was not provided. The fi
 source distribution and wheel build, installed CLI smoke checks, JavaScript syntax,
 HTML ID uniqueness, package-content checks, and `git diff --check` passed.
 
-The full live connected two-project migration and container-restart acceptance
-criterion is **not yet verified**. Prior user-run v0.13.4 synthetic tests already
+Live connected creation/import has now succeeded: the user completed the run,
+and its saved manifest records two mapped folders and two verified conversations
+matching the provided synthetic selection/export fingerprint.
+Live rerun duplicate prevention and container-restart persistence remain **unverified**. Prior user-run v0.13.4 synthetic tests already
 confirmed the existing candidate's import/branches/redaction/folder assignment;
 those tests do not substitute for validating the new executor. No personal history
 was imported and no production HomeAI environment was accessed or changed.
@@ -298,3 +300,41 @@ destination writes and remains explicitly gated. Both optional upstream-source a
 served-bundle importer checks were enabled. Package build, installed CLI help,
 JavaScript syntax, and whitespace checks passed. Personal exports, credentials,
 private mappings, and local migration state are excluded from the commits.
+
+## Subsequent user-completed live acceptance and guided UI follow-up
+
+The user reported successfully running the connected migration while the agent
+was unavailable. This was corroborated by the saved local migration manifest,
+without printing credentials, account identifiers, project names from private
+inputs, or conversation text:
+
+- Last report status: `verified`.
+- Two mapped folders and two verified conversations.
+- No unknown, importing, or uncertain records.
+- Canonical conversation IDs and export fingerprint match the existing two-project
+  synthetic acceptance fixtures, rather than a personal history import.
+
+The executor marks a conversation verified only after authenticated read-back
+checks of owner, folder ID, title, supported message text/timestamps, current node,
+branch links, and project metadata. The saved result therefore corroborates those
+checks for this run. No separate rerun/duplicate-count or post-restart evidence
+was supplied, so those acceptance items remain unverified; no additional destination
+writes or container restarts were performed for this documentation/UI follow-up.
+
+README and compatibility documentation now explicitly state live connected folder
+creation and associated conversation import are validated on v0.13.4. The existing
+UI gained a five-step connected checklist and a detailed field guide covering
+archive/map loading, exact selection, offline versus connected mode, API keys,
+planning/conflicts, explicit approval, verification, reports/state, resume, and
+troubleshooting. This follow-up changes guidance and help navigation, not migration
+execution behavior. Credentials and private migration evidence remain outside Git.
+
+Follow-up verification: existing frontend control tests and a local HTTP asset/
+security-header check passed (7 tests). The frontend test was then extended to
+exercise both new field-guide navigation buttons and assert that help navigation
+makes no connection/migration request; all six frontend cases passed. JavaScript
+syntax, guide content/HTML ID/label checks, documentation links, whitespace checks,
+and package build passed. No migration logic was changed. Browser capture was
+attempted but blocked by a macOS capture error and an unavailable extension host,
+so fresh visual inspection of the revised guide is not claimed. The implementation
+commits' GitHub Actions run completed successfully before this follow-up push.

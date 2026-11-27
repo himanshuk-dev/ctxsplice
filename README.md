@@ -29,9 +29,10 @@ CtxSplice is **pre-alpha**. Broad ChatGPT export compatibility remains provision
 Synthetic Open WebUI **v0.13.4** tests confirmed candidate titles, user/assistant
 text, redaction, alternate branches, folder assignment, and persistence of manually
 assigned folders. The connected workflow has automated mock-API coverage and live
-validation of authentication, folder discovery, and a two-project read-only plan.
-**Live connected execution, rerun duplicate prevention, and post-restart persistence
-are still pending acceptance.** Other Open WebUI versions are currently rejected.
+validation of authentication, planning, automatic creation of two named folders,
+associated conversation imports, and authenticated read-back verification.
+**Live rerun duplicate-prevention and post-restart persistence checks remain
+unverified.** Other Open WebUI versions are currently rejected.
 
 Markdown and canonical JSON are the primary outputs. Open WebUI output is a
 candidate format scoped to the tested user/assistant history contract; broader
@@ -128,7 +129,9 @@ for the account; endpoint restrictions must permit the documented routes. The
 v0.13.4 identity probe also requires its user-status feature to be enabled.
 Test the connection, preview the plan, resolve folder conflicts, and approve the calculated operations. There are no
 connections or destination writes on page load. Keep the private migration state
-so later runs can verify and skip already migrated chats.
+so later runs can verify and skip already migrated chats. The in-app **Field guide**
+explains the full workflow, credential setup, conflict handling, and recovery.
+Connected creation and associated-chat import have succeeded in live v0.13.4 testing.
 
 CLI preview (prompts securely for an Open WebUI credential in a terminal):
 
