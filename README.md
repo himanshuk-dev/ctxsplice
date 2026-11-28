@@ -2,6 +2,8 @@
 
 **Move your AI history. Keep your context.**
 
+[Project website](https://himanshuk-dev.github.io/ctxsplice/) · [Technical walkthrough](https://himanshuk-dev.github.io/ctxsplice/technical-walkthrough.html)
+
 CtxSplice is a local-first migration toolkit with a browser UI and Python CLI.
 Convert AI conversation exports into portable JSON and Markdown, or optionally
 connect to Open WebUI for reviewed migration. Preserve conversation branches and
@@ -369,7 +371,7 @@ python -m build
 
 CI checks Python 3.11–3.14, tests, package builds, and the CLI dry run.
 See [Contributing](CONTRIBUTING.md) and the [architecture guide](docs/architecture.md)
-for adapter contracts and development guidance.
+for adapter contracts and development guidance. The [technical walkthrough](docs/technical-walkthrough.md) explains the code, data flow, connected migration, and recovery with synthetic examples and code excerpts.
 
 ## License
 

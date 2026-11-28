@@ -9,3 +9,6 @@ build/
 private/
 exports/
 output/
+
+# Generated GitHub Pages site.
+_site/
