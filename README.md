@@ -1,12 +1,13 @@
 # CtxSplice
 
-**Move your AI history. Keep your context.**
+**Migrate ChatGPT conversations and mapped projects to Open WebUI, or export Markdown and JSON.**
 
 [Project website](https://himanshuk-dev.github.io/ctxsplice/) · [Technical walkthrough](https://himanshuk-dev.github.io/ctxsplice/technical-walkthrough.html)
 
-CtxSplice is a local-first migration toolkit with a browser UI and Python CLI.
-Convert AI conversation exports into portable JSON and Markdown, or optionally
-connect to Open WebUI for reviewed migration. Preserve conversation branches and
+CtxSplice is a local migration app with a browser Studio and Python CLI.
+Load a ChatGPT ZIP or JSON export, select conversations, and transfer them into
+named Open WebUI folders using an explicit project map. You can also export
+portable Markdown and canonical JSON files. Preserve conversation branches and
 provenance, remove duplicates, apply privacy filters, and organize conversations with explicit project
 mappings. Offline processing stays on your machine; connected migration sends
 only the selected processed conversations to your approved destination.

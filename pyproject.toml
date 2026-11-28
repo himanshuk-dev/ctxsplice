@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "ctxsplice"
 version = "0.1.0a1"
-description = "Offline, branch-preserving AI conversation migration toolkit"
+description = "Local ChatGPT-to-Open-WebUI migration with project mapping, branch preservation, and Markdown/JSON export"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
