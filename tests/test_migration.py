@@ -345,7 +345,6 @@ def test_cli_review_then_execute_keeps_offline_contract(target, tmp_path, monkey
     assert json.loads(capsys.readouterr().out)['dry_run'] is True
 
 
-
 def test_explicit_choice_can_reuse_differently_named_writable_folder(target, archive, tmp_path):
     target.folders['work'] = {'id':'work','name':'Different approved name','write_access':True}
     client, store, state, _ = setup(target, archive, tmp_path)
@@ -473,7 +472,6 @@ def test_nul_normalization_import_recovery_and_rerun(target, archive, tmp_path):
     assert build_plan(client, archive, state, 'synthetic-export-sha')['counts']['imports'] == 0
 
 
-
 def test_recovery_plan_preserves_95_chats_15_folders_and_156_pending(target, tmp_path):
     from ctxsplice.models import Conversation, Message, Provenance, Project, digest
     from ctxsplice.migration.engine import candidate_chats, payload_fingerprint
@@ -522,7 +520,6 @@ def test_recovery_plan_preserves_95_chats_15_folders_and_156_pending(target, tmp
     assert len([c for c in target.calls if c[0] == 'POST']) == before
 
 
-
 @pytest.mark.parametrize('field,value', [
     ('content', 'Unexpected corruption'), ('role', 'system'), ('id', 'different'),
     ('parentId', 'missing'), ('childrenIds', ['unexpected']), ('timestamp', 999),
@@ -545,7 +542,6 @@ def test_normalization_never_masks_unrelated_fields(field, value):
     assert 'Unexpected corruption' not in json.dumps(exc.value.details)
 
 
-
 def test_normalization_is_version_scoped_and_requires_exact_remainder():
     from types import SimpleNamespace
     from ctxsplice.migration.engine import verify_chat
@@ -559,7 +555,6 @@ def test_normalization_is_version_scoped_and_requires_exact_remainder():
     assert verify_chat(client,expected,'d')['result']=='verified_with_transformations'
     actual['chat']['history']['messages']['u']['content']='A B'
     with pytest.raises(ConnectorError):verify_chat(client,expected,'d')
-
 
 
 @pytest.mark.parametrize('problem', [None, 'duplicate', 'missing', 'invalid_export', 'content'])
@@ -589,7 +584,6 @@ def test_supported_readonly_audit_and_failures(target, archive, tmp_path, proble
     assert 'separator' not in json.dumps(result)
 
 
-
 def test_lost_response_reconciliation_handles_unicode_ndjson(target, archive, tmp_path):
     archive.conversations[0].messages[1].text+='\u2028A\u2029B\u0085C'
     client,store,state,plan=setup(target,archive,tmp_path)
@@ -601,6 +595,14 @@ def test_lost_response_reconciliation_handles_unicode_ndjson(target, archive, tm
     posts=target.import_requests
     report,state=execute(client,archive,store,state,plan)
     assert report['status']=='verified' and target.import_requests==posts
+
+
+def test_port_in_use_reports_original_bind_error():
+    from ctxsplice.ui import StudioServer
+    server=StudioServer(0)
+    try:
+        with pytest.raises(OSError):StudioServer(server.server_port)
+    finally:server.server_close()
 
 
 

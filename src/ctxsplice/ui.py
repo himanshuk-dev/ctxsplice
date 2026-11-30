@@ -39,8 +39,9 @@ class StudioServer(ThreadingHTTPServer):
         return f"http://127.0.0.1:{self.server_port}"
 
     def server_close(self):
-        if not self.migration.running:
-            self.migration.close()
+        migration = getattr(self, 'migration', None)
+        if migration is not None and not migration.running:
+            migration.close()
         self.bundle = None
         self.preview_archive = None
         self.preview_report = None

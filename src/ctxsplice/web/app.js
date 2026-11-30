@@ -267,7 +267,11 @@ function invalidateMigration() {
 }
 function migrationSelectionChanged() {
   const signature = JSON.stringify([...selectedConversationIds].sort());
-  if (signature !== migrationSelection) {migrationSelection = signature; invalidateMigration();}
+  if (signature !== migrationSelection) {
+    migrationSelection = signature; invalidateMigration();
+    $('migration-audit-report').disabled = true;
+    $('audit-status').textContent = 'Audit results apply to their saved selection. Run a new audit after changing selection or configuration.';
+  }
 }
 async function migrationRequest(path, body) {
   const response = await fetch('/api/migration/' + path, body === undefined ? {headers:headers()} :
@@ -326,7 +330,7 @@ $('migration-preview').addEventListener('click', async () => {
       reimport:$('request-reimport').checked ? ids : []});
     migrationPlan = data.plan;
     const counts = migrationPlan.counts;
-    $('migration-counts').textContent = `${counts.projects} projects · ${counts.conversations} chats · ${counts.create_folders} folders to create · ${counts.reuse_folders} to reuse · ${counts.imports} imports · ${counts.already_migrated} already migrated · ${counts.conflicts} conflicts · ${counts.unassigned} unassigned · ${counts.unsupported} unsupported`;
+    $('migration-counts').textContent = `${counts.projects} projects · ${counts.conversations} chats · ${counts.create_folders} folders to create · ${counts.reuse_folders} to reuse · ${counts.imports} imports · ${counts.skipped_verified || 0} verified skips · ${counts.recoveries || 0} recoveries · ${counts.lossy_conversations || 0} documented lossy chats · ${counts.conflicts} conflicts · ${counts.unassigned} unassigned · ${counts.unsupported} unsupported`;
     $('migration-folders').replaceChildren();
     for (const operation of migrationPlan.folders) {
       const row = document.createElement('tr');
@@ -339,12 +343,19 @@ $('migration-preview').addEventListener('click', async () => {
       chooser.value = migrationChoices[operation.project_id] || operation.folder_id || (operation.action === 'create' ? 'create' : '');
       chooser.addEventListener('change',()=>{migrationChoices[operation.project_id]=chooser.value;invalidateMigration();});
       destination.append(chooser);
-      const action = document.createElement('td'); action.textContent=operation.action;
+      const action = document.createElement('td'); action.textContent=`${operation.action}: ${operation.reason || ''}`;
       row.append(label,destination,action);$('migration-folders').append(row);
     }
     $('migration-conflicts').replaceChildren();
     for (const op of [...migrationPlan.folders,...migrationPlan.conversations].filter(o=>o.action==='conflict')) {
       const item=document.createElement('li'); item.textContent=`${op.project_id || op.conversation_id}: ${op.reason}`;$('migration-conflicts').append(item);
+    }
+    $('migration-recoveries').replaceChildren();
+    for (const op of migrationPlan.conversations.filter(o => o.action === 'recover' || (o.verification?.transformations || []).length)) {
+      const item = document.createElement('li');
+      item.textContent = `${op.title || op.conversation_id}: ${op.action} existing chat ${op.destination_chat_id || ''}; no reimport. ` +
+        (op.verification?.transformations || []).map(t => `Lossy ${t.removed_codepoint} removal: ${t.removed_count} at ${t.field}.`).join(' ');
+      $('migration-recoveries').append(item);
     }
     $('reimport-confirm-label').hidden = counts.reimports === 0;
     $('reimport-confirm').checked = false;
@@ -358,11 +369,32 @@ async function pollMigration() {
     const stageCounts = status.totals || {};
     $('migration-progress').hidden=false;
     $('migration-progress').textContent = `Folder creations: ${stageCounts.folder_creation || 0} · Folder mappings: ${stageCounts.folder_mapping || 0} · Import attempts: ${stageCounts.import || 0} · Verification checks: ${stageCounts.verification || 0}`;
+    $('migration-audit').disabled = !!status.running || !migrationConnected;
     if (status.running) {setTimeout(pollMigration,700);return;}
     migrationRunning=false; invalidateMigration();
     $('migration-preview').disabled=false;
+    if (status.audit_report) {
+      const audit = status.audit_report;
+      const summary = audit.summary || {};
+      $('audit-status').textContent = `Audit ${audit.status}. ${summary.verified ?? 0} of ${summary.selected ?? '?'} conversations verified; ${summary.folders_verified ?? 0} folders checked. Missing markers: ${summary.missing_markers ?? 'not established'}; duplicate markers: ${summary.duplicate_markers ?? 'not established'}; lossy conversations: ${summary.lossy_conversations ?? 0}. ` +
+        (audit.error || (audit.errors || []).map(e => `${e.stage || 'verification'}: ${e.message}`).join(' '));
+      for (const row of audit.conversations || []) {
+        if (row.error) $('audit-status').textContent += `\n${row.title || row.conversation_id}: ${row.error.message}. Source: ${(row.source_ids || []).join(', ')}; destination: ${row.destination_chat_id || 'unresolved'}.`;
+        for (const t of row.verification?.transformations || []) $('audit-status').textContent += `\n${row.title || row.conversation_id}: lossy removal of ${t.removed_count} ${t.removed_codepoint} at ${t.field}.`;
+      }
+      $('migration-audit-report').disabled = false;
+    }
     if (status.report) {
       $('migration-progress').textContent += ` · ${status.report.status}. ${JSON.stringify(status.report.counts || {})}`;
+      if (status.report.summary) $('migration-progress').textContent += ` · Verified: ${status.report.summary.verified}; unresolved: ${status.report.summary.unresolved}; remaining: ${status.report.summary.remaining}; lossy transformations: ${status.report.summary.lossy_conversations}.`;
+      for (const row of status.report.conversations || []) {
+        const verification = row.verification || {};
+        if (row.status !== 'unknown' && !(verification.transformations || []).length) continue;
+        $('migration-progress').textContent += `\n${row.title || row.conversation_id} · Source: ${(row.source_ids || []).join(', ')} · Destination: ${row.destination_chat_id || 'unresolved'}.`;
+        for (const item of verification.mismatches || []) $('migration-progress').textContent += ` Mismatch: ${item.field}.`;
+        for (const item of verification.transformations || []) $('migration-progress').textContent += ` Lossy destination transformation: ${item.removed_count} ${item.removed_codepoint} removed at ${item.field}.`;
+        $('migration-progress').textContent += ` ${row.recovery_action || ''}`;
+      }
       if (status.report.error) $('migration-progress').textContent += ` ${typeof status.report.error === 'string' ? status.report.error : status.report.error.message}`;
       $('migration-report').disabled=false;$('migration-manifest').disabled=false;
     }
@@ -376,10 +408,21 @@ $('migration-execute').addEventListener('click',async()=>{
     await pollMigration();
   } catch(e) {migrationRunning=false;error(e.message);approveMigration();$('migration-preview').disabled=false;}
 });
-for (const kind of ['report','manifest']) $('migration-'+kind).addEventListener('click',async()=>{
+for (const kind of ['report','manifest','audit-report']) $('migration-'+kind).addEventListener('click',async()=>{
   try {
     const data=await migrationRequest(kind);
     const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)+'\n'],{type:'application/json'}));
     const a=document.createElement('a');a.href=url;a.download='ctxsplice-migration-'+kind+'.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
   } catch(e) {error(e.message);}
+});
+
+$('migration-audit').addEventListener('click', async () => {
+  if (!migrationConnected || migrationRunning || !selectedConversationIds.size) return;
+  migrationRunning = true; invalidateMigration(); approveMigration();
+  $('migration-preview').disabled = true; $('migration-audit').disabled = true;
+  $('audit-status').textContent = 'Read-only audit running. No destination or checkpoint writes are requested.';
+  try {
+    await migrationRequest('audit', {conversation_ids: [...selectedConversationIds]});
+    await pollMigration();
+  } catch (e) {migrationRunning = false; $('migration-preview').disabled = false; $('migration-audit').disabled = false; error(e.message);}
 });

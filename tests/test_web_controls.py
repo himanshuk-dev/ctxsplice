@@ -121,10 +121,11 @@ function node() {return {listeners:{},children:[],value:'',checked:false,hidden:
   replaceChildren(){this.children=[];},focus(){},scrollIntoView(){},classList:{toggle(){},add(){},remove(){}}};}
 function element(id){if(!elements.has(id))elements.set(id,node());return elements.get(id);}
 Object.defineProperty(element('destination-credential'),'value',{get(){throw Error('JS read a destination credential');},set(){}});
+let currentStatus={connected:true,version:'0.13.4',identity:'synthetic-identity'};
 const counts={projects:0,conversations:1,create_folders:0,reuse_folders:0,imports:1,already_migrated:0,conflicts:0,unassigned:1,unsupported:0,reimports:0};
 const context={document:{getElementById:element,querySelector(){return {content:'test'};},createElement:node},window:{matchMedia(){return {matches:true};},scrollTo(){}},
   setTimeout(fn){timers.push(fn);},fetch:async(url)=>{calls.push(url);return {ok:true,json:async()=>url.endsWith('status')?
-    {connected:true,version:'0.13.4',identity:'synthetic-identity'}:{plan:{plan_id:'reviewed',ready:true,counts,folders:[],conversations:[]},available_folders:[]}};}};
+    currentStatus:{plan:{plan_id:'reviewed',ready:true,counts,folders:[],conversations:[]},available_folders:[]}};}};
 vm.createContext(context);vm.runInContext(fs.readFileSync(process.argv[2],'utf8'),context);
 assert.equal(calls.length,0,'Loading the studio must not connect automatically');
 element('destination-form').listeners.submit();
@@ -151,6 +152,17 @@ element('guide-return-button').listeners.click();
 assert.equal(element('studio-view').hidden,false);
 assert.equal(element('guide-view').hidden,true);
 assert.equal(calls.length,beforeGuide,'Guide navigation must not connect or migrate');
+const beforeEmptyAudit=calls.length;
+await element('migration-audit').listeners.click();
+assert.equal(calls.length,beforeEmptyAudit,'Empty selections must not trigger an audit');
+element('select-all').listeners.click();
+currentStatus={connected:true,running:false,audit_report:{status:'needs_review',summary:{selected:1,verified:1,folders_verified:0,missing_markers:null,duplicate_markers:null,lossy_conversations:0},errors:[{stage:'marker_export',message:'Export interrupted'}]}};
+await element('migration-audit').listeners.click();
+assert.match(element('audit-status').textContent,/duplicate markers: not established/);
+assert.match(element('audit-status').textContent,/Export interrupted/);
+assert.equal(element('migration-audit-report').disabled,false);
+assert.ok(!calls.some(url=>url.endsWith('execute')),'Auditing must not trigger migration');
+
 '''
     result = subprocess.run([NODE, '--input-type=module', '-', str(source)], input=script,
                             text=True, capture_output=True, timeout=10)
