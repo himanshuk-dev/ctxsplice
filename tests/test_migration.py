@@ -50,7 +50,7 @@ def target():
                 fid = self.path.rsplit('/', 1)[-1]
                 self.send(server.folders.get(fid, {}), 200 if fid in server.folders else 404); return
             if self.path == '/api/v1/chats/all':
-                self.send('\n'.join(json.dumps(c) for c in server.chats.values()), kind='application/x-ndjson'); return
+                self.send(getattr(server, 'export_override', None) or '\n'.join(json.dumps(c, ensure_ascii=False) for c in server.chats.values()), kind='application/x-ndjson'); return
             if self.path.startswith('/api/v1/chats/'):
                 cid = self.path.rsplit('/', 1)[-1]
                 self.send(server.chats.get(cid, {}), 200 if cid in server.chats else 404); return
@@ -551,6 +551,20 @@ def test_normalization_is_version_scoped_and_requires_exact_remainder():
     assert verify_chat(client,expected,'d')['result']=='verified_with_transformations'
     actual['chat']['history']['messages']['u']['content']='A B'
     with pytest.raises(ConnectorError):verify_chat(client,expected,'d')
+
+
+
+def test_lost_response_reconciliation_handles_unicode_ndjson(target, archive, tmp_path):
+    archive.conversations[0].messages[1].text+='\u2028A\u2029B\u0085C'
+    client,store,state,plan=setup(target,archive,tmp_path)
+    target.lose_import_response=True
+    report,state=execute(client,archive,store,state,plan)
+    assert report['status']=='needs_review'
+    plan=build_plan(client,archive,state,'synthetic-export-sha')
+    assert plan['ready'] and plan['counts']['recoveries']==1
+    posts=target.import_requests
+    report,state=execute(client,archive,store,state,plan)
+    assert report['status']=='verified' and target.import_requests==posts
 
 
 

@@ -104,7 +104,7 @@ class OpenWebUIClient:
                         text = body.decode('utf-8')
                         if text.lstrip().startswith('['):
                             return json.loads(text)
-                        return [json.loads(line) for line in text.splitlines() if line.strip()]
+                        return [json.loads(line) for line in text.split('\n') if line.strip()]
                     return json.loads(body)
                 except (ValueError, UnicodeError, RecursionError):
                     raise ConnectorError('response', 'Destination returned invalid JSON') from None
@@ -180,11 +180,31 @@ class OpenWebUIClient:
     def chat(self, chat_id):
         return self._record(self.request('GET', '/api/v1/chats/' + quote(chat_id, safe='')), ['id', 'user_id'])
 
+    def iter_chat_export(self):
+        # Do not retry after yielding records: partial retries could double counts.
+        from .ndjson import iter_records
+        self.last_export_stats = {}
+        request = Request(self.base_url + '/api/v1/chats/all', method='GET',
+                          headers={'Authorization': 'Bearer ' + self._token, 'Accept': 'application/x-ndjson'})
+        try:
+            with self._opener.open(request, timeout=self.timeout) as response:
+                yield from iter_records(response, self.last_export_stats)
+        except HTTPError as error:
+            status = error.code
+            error.close()
+            raise ConnectorError('permission' if status in {401, 403} else 'http',
+                                 'Destination export request denied or failed', status) from None
+        except (URLError, TimeoutError, OSError, HTTPException):
+            raise ConnectorError('network', 'Destination export interrupted; audit is incomplete') from None
+
     def find_marker(self, marker):
-        records = self.request('GET', '/api/v1/chats/all', ndjson=True)
-        if not isinstance(records, list):
-            raise ConnectorError('response', 'Expected destination chat export records')
-        return [r for r in records if isinstance(r, dict) and isinstance(r.get('meta'), dict)
-                and isinstance(r['meta'].get('ctxsplice_migration'), dict)
-                and r['meta']['ctxsplice_migration'].get('marker') == marker
-                and r.get('user_id') == self.user_id]
+        matches = []
+        for record in self.iter_chat_export():
+            tracking = record.get('meta')
+            tracking = tracking.get('ctxsplice_migration') if isinstance(tracking, dict) else None
+            if (isinstance(tracking, dict) and tracking.get('marker') == marker
+                    and record.get('user_id') == self.user_id):
+                matches.append(record)
+                if len(matches) == 2:
+                    break  # Already ambiguous; never retain an unbounded match list.
+        return matches
