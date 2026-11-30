@@ -53,3 +53,47 @@ def test_disposable_two_projects_migrate_verify_rerun_and_persist():
         assert build_plan(client, archive, state, digest(records))['counts']['imports'] == 0
     finally:
         client.close()
+
+
+@pytest.mark.skipif(os.environ.get('CTXSPLICE_LIVE_DISPOSABLE') != '1',
+                    reason='Live writes require explicit disposable-target opt-in')
+def test_disposable_nul_unicode_recovery_and_supported_audit():
+    from ctxsplice.migration.audit import audit_archive
+    from ctxsplice.models import Archive, Conversation, Message, Project, Provenance
+    required=['CTXSPLICE_LIVE_URL','CTXSPLICE_OPENWEBUI_TOKEN','CTXSPLICE_LIVE_STATE']
+    assert all(os.environ.get(k) for k in required)
+    client=OpenWebUIClient(os.environ['CTXSPLICE_LIVE_URL'],os.environ['CTXSPLICE_OPENWEBUI_TOKEN'],
+        allow_http=os.environ.get('CTXSPLICE_LIVE_ALLOW_HTTP')=='1')
+    try:
+        client.connect();store=ManifestStore(os.environ['CTXSPLICE_LIVE_STATE']);run=digest(str(store.path.resolve()))[:10]
+        conversations=[]
+        for i in range(2):
+            text='Synthetic question\u2028line\u2029next\u0085paragraph'+ ('\x00A\x00B\x00' if i==0 else '')
+            conversations.append(Conversation('finalization-'+run+'-'+str(i),'Synthetic finalization '+str(i),
+                [Message('u',None,'user',text,100.0),Message('a','u','assistant','First',101.0),
+                 Message('b','u','assistant','Alternative',102.0)],'b',source_project_id='source-'+str(i),
+                 project_id=str(i),provenance=[Provenance('synthetic','0'*64,i,'synthetic-'+str(i))]))
+        archive=Archive(conversations,[Project(str(i),'CtxSplice finalization '+run+' '+str(i)) for i in range(2)])
+        sha=digest(archive.to_dict());state=store.load(client.identity,sha)
+        plan=build_plan(client,archive,state,sha);assert plan['ready']
+        result,state=execute_plan(client,archive,plan,state,store,approved_plan_id=plan['plan_id'])
+        assert result['status']=='verified_with_transformations'
+        existing={cid:r['destination_chat_id'] for cid,r in state['conversations'].items()}
+        cid=conversations[0].id;state['conversations'][cid]['status']='unknown';store.save(state)
+        state=store.load(client.identity,sha)
+        plan=build_plan(client,archive,state,sha)
+        assert plan['counts']['imports']==0 and plan['counts']['recoveries']==1
+        result,state=execute_plan(client,archive,plan,state,store,approved_plan_id=plan['plan_id'])
+        assert result['status']=='verified_with_transformations'
+        before=store.path.read_bytes()
+        audit=audit_archive(client,archive,state,sha)
+        assert audit['status']=='passed' and audit['summary']['verified']==2
+        assert audit['summary']['duplicate_markers']==audit['summary']['missing_markers']==0
+        assert audit['summary']['lossy_conversations']==1
+        assert store.path.read_bytes()==before
+        assert existing=={cid:r['destination_chat_id'] for cid,r in state['conversations'].items()}
+        plan=build_plan(client,archive,store.load(client.identity,sha),sha)
+        assert plan['counts']['imports']==plan['counts']['create_folders']==0
+        fd=os.open(store.path.with_name('acceptance-audit.json'),os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
+        with os.fdopen(fd,'w') as stream:json.dump(audit,stream,indent=2)
+    finally:client.close()

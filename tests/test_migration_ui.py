@@ -100,3 +100,32 @@ def test_native_credential_document_keeps_origin_without_relaxing_csrf(studio, t
     assert not target.calls
     assert request(studio,'POST','/api/migration/connect',body,
                    {'Origin':studio.origin,'Sec-Fetch-Site':'same-origin'},authenticated=False)[0] == 200
+
+
+
+def test_studio_supported_audit_download_and_checkpoint_unchanged(studio,target):
+    test_studio_review_execute_verify_and_resume(studio,target)
+    before=studio.migration.store.path.read_bytes()
+    ids=[c.id for c in studio.preview_archive.conversations]
+    posts=sum(m=='POST' for m,_ in target.calls)
+    response=request(studio,'POST','/api/migration/audit',json.dumps({'conversation_ids':ids}).encode())
+    assert response[0]==202
+    deadline=time.monotonic()+5
+    while time.monotonic()<deadline:
+        state=json.loads(request(studio,'GET','/api/migration/status')[2])
+        if not state['running']:break
+        time.sleep(.02)
+    assert state['audit_report']['status']=='passed'
+    result=request(studio,'GET','/api/migration/audit-report')
+    assert result[0]==200 and json.loads(result[2])['summary']['verified']==1
+    assert studio.migration.store.path.read_bytes()==before
+    assert sum(m=='POST' for m,_ in target.calls)==posts
+    assert SECRET.encode() not in result[2]
+
+
+def test_audit_rejects_missing_checkpoint_without_creating_state(studio,target):
+    assert connect(studio,target)[0]==200
+    assert preview(studio,{'mapping':{}})[0]==200
+    ids=[c.id for c in studio.preview_archive.conversations]
+    assert request(studio,'POST','/api/migration/audit',json.dumps({'conversation_ids':ids}).encode())[0]==400
+    assert not studio.migration.store.path.exists()

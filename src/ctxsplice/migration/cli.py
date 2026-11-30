@@ -14,7 +14,8 @@ from ..models import BridgeError
 from ..pipeline import process
 from ..privacy import PrivacyPolicy
 from .engine import build_plan, execute_plan
-from .manifest import ManifestStore
+from .manifest import ManifestStore, revision
+from .audit import audit_archive
 
 
 def main(argv=None):
@@ -39,6 +40,7 @@ def main(argv=None):
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--dry-run', action='store_true', help='Default: destination reads only')
     mode.add_argument('--execute', action='store_true')
+    mode.add_argument('--audit', action='store_true', help='Independent read-only graph/folder/marker audit; does not initialize or update checkpoints')
     parser.add_argument('--approve', help='Exact plan_id from the reviewed dry run; required for execution')
     args = parser.parse_args(argv)
     client = None
@@ -63,25 +65,35 @@ def main(argv=None):
         store = ManifestStore(args.manifest)
         # Initialize local checkpoint state even in dry-run, never destination state.
         # This keeps plan IDs stable across a separate review/execute invocation.
-        with store.locked():
-            manifest = store.load(client.identity, sha)
+        if args.audit:
             if not store.path.exists():
-                store.save(manifest)
-        plan = build_plan(client, archive, manifest, sha,
+                raise BridgeError('Audit requires the existing migration checkpoint')
+            manifest = store.load(client.identity, sha)
+        else:
+            with store.locked():
+                manifest = store.load(client.identity, sha)
+                if not store.path.exists():
+                    store.save(manifest)
+        if args.audit:
+            result = audit_archive(client, archive, manifest, sha)
+            if revision(store.load(client.identity, sha)) != revision(manifest):
+                raise BridgeError('Checkpoint changed during audit; rerun the read-only audit')
+        else:
+            plan = build_plan(client, archive, manifest, sha,
                           folder_choices=_config(args.folder_choices), create_missing=not args.no_create_folders,
                           allow_unmapped=args.allow_unmapped, reimport=_config(args.reimport) if args.reimport else [])
         if args.execute:
             result, _ = execute_plan(client, archive, plan, manifest, store,
                                      approved_plan_id=args.approve, confirm_reimport=args.confirm_reimport,
                                      batch_size=args.batch_size)
-        else:
+        elif not args.audit:
             result = plan
         if args.report:
             fd = os.open(args.report, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             with os.fdopen(fd, 'w', encoding='utf-8') as stream:
                 json.dump(result, stream, sort_keys=True, indent=2); stream.write('\n')
         print(json.dumps(result, sort_keys=True, indent=2))
-        return 0 if result.get('ready', result.get('status') in {'verified', 'verified_with_transformations', 'completed_with_omissions'}) else 2
+        return 0 if result.get('ready', result.get('status') in {'verified', 'verified_with_transformations', 'completed_with_omissions', 'passed'}) else 2
     except BridgeError as error:
         print(f'error: {error}', file=sys.stderr)
         return 2

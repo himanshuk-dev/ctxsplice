@@ -334,8 +334,16 @@ def test_cli_review_then_execute_keeps_offline_contract(target, tmp_path, monkey
     assert main(args + ['--dry-run']) == 0
     again = json.loads(capsys.readouterr().out)
     assert again['counts']['imports'] == 0
+    checkpoint=Path(args[args.index('--manifest')+1]);before=checkpoint.read_bytes()
+    posts=sum(method=='POST' for method,_ in target.calls)
+    assert main(args + ['--audit','--report',str(tmp_path/'audit.json')]) == 0
+    audit=json.loads(capsys.readouterr().out)
+    assert audit['status']=='passed' and checkpoint.read_bytes()==before
+    assert sum(method=='POST' for method,_ in target.calls)==posts
+    assert (tmp_path/'audit.json').stat().st_mode & 0o077 == 0
     assert main([str(FIXTURE), '--dry-run']) == 0
     assert json.loads(capsys.readouterr().out)['dry_run'] is True
+
 
 
 def test_explicit_choice_can_reuse_differently_named_writable_folder(target, archive, tmp_path):
@@ -551,6 +559,34 @@ def test_normalization_is_version_scoped_and_requires_exact_remainder():
     assert verify_chat(client,expected,'d')['result']=='verified_with_transformations'
     actual['chat']['history']['messages']['u']['content']='A B'
     with pytest.raises(ConnectorError):verify_chat(client,expected,'d')
+
+
+
+@pytest.mark.parametrize('problem', [None, 'duplicate', 'missing', 'invalid_export', 'content'])
+def test_supported_readonly_audit_and_failures(target, archive, tmp_path, problem):
+    from ctxsplice.migration.audit import audit_archive
+    archive.conversations[0].messages[1].text += '\u2028separator\u2029next\u0085line'
+    client, store, state, plan = setup(target, archive, tmp_path)
+    report, state = execute(client, archive, store, state, plan)
+    assert report['status']=='verified'
+    cid=next(iter(target.chats))
+    if problem=='duplicate':
+        target.chats['duplicated']=copy.deepcopy(target.chats[cid]);target.chats['duplicated']['id']='duplicated'
+    elif problem=='missing':target.chats[cid]['meta'].pop('ctxsplice_migration')
+    elif problem=='invalid_export':target.export_override='{"incomplete":'
+    elif problem=='content':target.chats[cid]['chat']['history']['messages']['u']['content']='Corrupted'
+    before=store.path.read_bytes();posts=sum(m=='POST' for m,_ in target.calls)
+    result=audit_archive(client, archive, state, 'synthetic-export-sha')
+    assert result['status']==('passed' if problem is None else 'needs_review')
+    assert store.path.read_bytes()==before
+    assert sum(m=='POST' for m,_ in target.calls)==posts
+    if problem=='duplicate':assert result['summary']['duplicate_markers']==1
+    if problem=='missing':assert result['summary']['missing_markers']==1
+    if problem=='invalid_export':
+        assert not result['marker_scan']['complete']
+        assert result['summary']['duplicate_markers'] is None
+    assert SECRET not in json.dumps(result)
+    assert 'separator' not in json.dumps(result)
 
 
 

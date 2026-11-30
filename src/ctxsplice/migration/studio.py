@@ -11,7 +11,8 @@ from ..exports import select_archive
 from ..ingestion import load_json_bytes
 from ..models import BridgeError, stable_json
 from .engine import build_plan, execute_plan
-from .manifest import ManifestStore
+from .manifest import ManifestStore, revision
+from .audit import audit_archive
 
 
 class MigrationSession:
@@ -25,6 +26,8 @@ class MigrationSession:
         self.totals = {}
         self.report = None
         self.connection_error = None
+        self.audit_report = None
+        self.operation = None
 
     def invalidate(self):
         self.plan = self.archive = None
@@ -33,6 +36,9 @@ class MigrationSession:
         if self.client:
             self.client.close()
         self.client = None
+        self.manifest = self.store = None
+        self.report = self.audit_report = None
+        self.events, self.totals = [], {}
         self.invalidate()
 
     def status(self):
@@ -40,7 +46,7 @@ class MigrationSession:
             return {'connected': self.client is not None, 'running': self.running,
                     'version': self.client.version if self.client else None,
                     'identity': self.client.identity if self.client else None,
-                    'error': self.connection_error, 'events': deepcopy(self.events), 'totals': dict(self.totals), 'report': self.report}
+                    'error': self.connection_error, 'audit_report': deepcopy(self.audit_report), 'operation': self.operation, 'events': deepcopy(self.events), 'totals': dict(self.totals), 'report': self.report}
 
     def event(self, value):
         with self.lock:
@@ -69,6 +75,25 @@ class MigrationSession:
                 self.invalidate()
 
 
+    def run_audit(self, archive, manifest, sha):
+        try:
+            report = audit_archive(self.client, archive, manifest, sha, self.event)
+            if revision(self.store.load(self.client.identity, sha)) != revision(manifest):
+                raise BridgeError('Checkpoint changed during audit; rerun the read-only audit')
+            with self.lock:
+                self.audit_report = report
+        except BridgeError as error:
+            with self.lock:
+                self.audit_report = {'status': 'needs_review', 'error': str(error)}
+        except Exception:
+            with self.lock:
+                self.audit_report = {'status': 'needs_review', 'error': 'Audit interrupted; no duplicate clearance is established'}
+        finally:
+            with self.lock:
+                self.running = False
+                self.invalidate()
+
+
 def _read(handler, limit=4 * 1024 * 1024):
     try:
         length = int(handler.headers.get('Content-Length', '0'))
@@ -87,6 +112,8 @@ def handle_get(handler, path):
     session = handler.server.migration
     if path == '/api/migration/status':
         handler._send(200, stable_json(session.status()))
+    elif path == '/api/migration/audit-report':
+        handler._send(200, stable_json(session.audit_report or {'status': 'not_started'}))
     elif path == '/api/migration/report':
         handler._send(200, stable_json(session.report or {'status': 'not_started'}))
     elif path == '/api/migration/manifest':
@@ -127,6 +154,9 @@ def handle_post(handler, path):
                     raise
                 session.client, session.store, session.manifest = client, store, state
                 session.connection_error = None
+                session.report = deepcopy(state.get('last_report'))
+                session.audit_report = None
+                session.operation = None
                 handler._send(200, 'Connected. Return to the migration panel.', 'text/plain')
                 return
             config = load_json_bytes(_read(handler))
@@ -155,6 +185,20 @@ def handle_post(handler, path):
                 session.archive = selected
                 handler._send(200, stable_json({'plan': session.plan,
                     'available_folders': [{'id': f['id'], 'name': f['name']} for f in session.client.folders()]}))
+            elif path == '/api/migration/audit':
+                if set(config) != {'conversation_ids'} or handler.server.preview_archive is None:
+                    raise BridgeError('Preview and select the migrated conversations before auditing')
+                if not session.store.path.exists():
+                    raise BridgeError('Audit requires the preserved migration checkpoint')
+                selected = select_archive(handler.server.preview_archive, config['conversation_ids'])
+                state = session.store.load(session.client.identity, handler.server.preview_sha)
+                session.invalidate()
+                session.audit_report = None
+                session.events, session.totals = [], {}
+                session.running = True
+                session.operation = 'audit'
+                Thread(target=session.run_audit, args=(selected, state, handler.server.preview_sha), daemon=True).start()
+                handler._send(202, '{"started":true,"operation":"read_only_audit"}')
             elif path == '/api/migration/execute':
                 if set(config) - {'plan_id', 'confirm_reimport', 'batch_size'}:
                     raise BridgeError('Invalid migration approval')
@@ -169,6 +213,8 @@ def handle_post(handler, path):
                     raise BridgeError('Reimport requires separate confirmation')
                 session.events, session.report, session.totals = [], None, {}
                 session.running = True
+                session.operation = 'migration'
+                session.audit_report = None
                 Thread(target=session.run, args=(config['plan_id'], config.get('confirm_reimport', False),
                        config.get('batch_size', 1)), daemon=True).start()
                 handler._send(202, '{"started":true}')
