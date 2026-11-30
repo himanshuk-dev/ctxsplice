@@ -25,17 +25,23 @@ only the selected processed conversations to your approved destination.
 - Export Markdown and a platform-independent JSON archive.
 - Plan and approve Open WebUI folder creation and selected-conversation imports.
 - Verify destination records and resume tracked migrations without blind retries.
+- Run an independent read-only graph, folder and duplicate-marker audit from Studio or CLI.
+- Report field-level verification failures and documented lossy destination transformations.
 
 ## Compatibility
 
-CtxSplice is **pre-alpha**. Broad ChatGPT export compatibility remains provisional.
-Synthetic Open WebUI **v0.13.4** tests confirmed candidate titles, user/assistant
-text, redaction, alternate branches, folder assignment, and persistence of manually
-assigned folders. The connected workflow has automated mock-API coverage and live
-validation of authentication, planning, automatic creation of two named folders,
-associated conversation imports, and authenticated read-back verification.
-**Live rerun duplicate-prevention and post-restart persistence checks remain
-unverified.** Other Open WebUI versions are currently rejected.
+CtxSplice is **pre-alpha**. Open WebUI **v0.13.4** has real-world validation:
+252 selected conversations were migrated and independently checked across 15
+project folders, with no missing or duplicate migration markers. A read-only
+rerun proposed no new imports or folders. Existing destination IDs and attempt
+history were preserved during recovery. One message lost three NUL characters
+because Open WebUI sanitizes them; this is explicitly reported as
+**verified with transformations**, not lossless migration.
+
+This is evidence for one archive/account and the supported user/assistant graph
+contract, not universal ChatGPT compatibility. Other Open WebUI versions are
+rejected. Container-restart persistence of the connected workflow, cross-user
+isolation and shared-folder behavior remain unverified.
 
 Markdown and canonical JSON are the primary outputs. Open WebUI output is a
 candidate format scoped to the tested user/assistant history contract; broader
@@ -153,6 +159,26 @@ HTTPS is required by default. Unencrypted private-network testing requires an
 explicit opt-in. Timeouts do not trigger automatic POST retries. Unknown outcomes
 must be reconciled or explicitly reviewed; no global exactly-once guarantee is
 claimed. No existing destination data is automatically deleted or renamed.
+
+After a completed migration, keep the same source, mapping, privacy settings,
+selection and checkpoint, then click **Run read-only integrity audit** in Studio.
+Download both the migration report and integrity audit. An interrupted marker
+scan is not a passed audit. For the CLI:
+
+```sh
+ctxsplice migrate --input /path/to/export.zip \
+  --destination-url https://openwebui.example \
+  --project-map /path/to/project-map.json \
+  --manifest /path/to/private/migration.json \
+  --audit --report /path/to/private/new-audit.json
+```
+
+The audit performs destination GETs only and does not initialize or modify the
+checkpoint. It verifies the selected tracked graphs and scans account export
+markers in bounded LF-framed NDJSON, preserving Unicode line separators inside
+message text. Marker uniqueness is not a global semantic deduplication guarantee.
+
+See [troubleshooting and safe recovery](docs/troubleshooting.md).
 
 See the [connected migration guide](docs/connected-migration.md) for authentication,
 CLI options, conflict resolution, recovery, manifests, and opt-in live tests.

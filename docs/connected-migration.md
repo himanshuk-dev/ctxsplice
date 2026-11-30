@@ -86,7 +86,7 @@ ctxsplice-ui --migration-state-dir /path/to/private/migration-state
 
 Each destination URL/account identity has a separate hashed filename. Reconnect
 and preview the same selection to resume. These files are created during connected
-execution, not offline preview. No CtxSplice database or cloud account is required.
+execution, not offline preview. Reconnection restores the last saved migration report; independent audit downloads should be saved separately. No CtxSplice database or cloud account is required.
 Manifest/report downloads contain opaque source/destination IDs and hashes; protect
 them even though they do not contain conversation text or authentication secrets.
 
@@ -199,7 +199,7 @@ conflicts. Prior successful results stay recorded. No existing data is deleted.
 For an uncertain import without a returned ID, CtxSplice reads the account's NDJSON
 chat export and looks for its saved marker. One verified match is recovered without
 another POST. Zero or multiple matches remain conflicts. If this reconciliation
-endpoint is denied or exceeds the 64 MiB response budget, use manual destination
+endpoint is denied or exceeds the bounded streaming export budget, use manual destination
 review rather than blind reimport. It may read other chats in that account for
 reconciliation but never persists or logs their text.
 
@@ -247,8 +247,7 @@ planning, folder conflicts/reuse/creation, permissions, timeouts and lost respon
 partial failures, exact-plan approval, owner/folder/content/branch verification,
 manifest locks, reruns, and native-form credential handling. A subsequent live
 v0.13.4 run created two named folders and imported their associated conversations;
-the saved result verified both by API read-back. Live rerun duplicate prevention
-and post-restart persistence remain unverified.
+the saved result verified both by API read-back. Production recovery and zero-import rerun were subsequently validated; connected target-container restart persistence remains unverified.
 
 ### Explicit disposable live acceptance
 
@@ -273,3 +272,104 @@ Restart the **disposable container yourself**, then run the same command with th
 **same CTXSPLICE_LIVE_STATE path** to validate persistence. The test does not restart
 or administer servers, and must not point at production. Keep the test records and
 private manifest for inspection; delete disposable resources yourself if desired.
+
+
+## NUL-character normalization and recovery (v0.13.4)
+
+Open WebUI v0.13.4 removes U+0000 NUL characters from strings before database
+storage. CtxSplice preserves the original canonical text and outbound payload
+fingerprints. Readback verification accepts this one version-scoped difference
+only when the destination message content is exactly the expected content with
+NUL characters removed. It does not tolerate other text changes, surrogate removal,
+whitespace normalization, role changes, timestamp changes or broken branch links.
+
+Such a result is **lossy**, not byte-exact. A conversation remains durably tracked
+as `verified`, with a `verification` object containing `byte_exact: false`, result
+`verified_with_transformations`, and field-level transformation records. Successful
+runs containing these transformations use overall `verified_with_transformations`
+(and CLI success exit code 0). Omission statuses remain separate; inspect each
+conversation's transformation records in all reports. Field diagnostics include
+paths, types, lengths and hashes rather than message bodies.
+
+An old `unknown` record with a saved destination ID is read and reconciled using
+that ID and its migration marker. A matching record is planned as `recover`, never
+as a new import. Already verified records are checked and skipped; saved folder
+IDs are reused. Unknown or changed content still creates a conflict and blocks
+execution. The exact reviewed plan and manifest revision are required as before.
+No automatic production correction or manifest editing occurs during diagnosis.
+
+After a stopped run, preserve the same backend manifest, source archive, mapping,
+privacy settings and selection. Back up state, restart Studio only when no worker
+is active, reconnect the same destination account, and preview again. Review
+reuse/recovery/import counts and lossy transformation details before approving.
+Do not reset state, choose reimport, or substitute a downloaded manifest by hand.
+The report includes title/source IDs, destination IDs, mismatch details and
+verified/unresolved/remaining totals. Every resume requires a fresh reviewed plan.
+
+Upstream reference: [v0.13.4 database sanitization](https://github.com/open-webui/open-webui/blob/v0.13.4/backend/open_webui/utils/misc.py).
+
+
+### Targeted disposable acceptance result
+
+The NUL-character fix passed live acceptance on a separate disposable Open WebUI
+v0.13.4 instance. One synthetic folder and one branching chat were created.
+Authenticated readback verified the current and alternate branches and reported
+exactly three removed NUL characters as a lossy transformation. Canonical text
+retained those NUL characters. A simulated pre-fix `unknown` checkpoint recovered
+the same destination chat ID, and a subsequent durable-state reload/rerun issued
+no additional folder creations or chat imports. This did not include a container
+restart and does not establish production recovery completion.
+
+The synthetic full recovery-shape test also passes: 95 existing verified chats,
+one existing unknown chat, 15 saved folders and 156 unattempted conversations
+produce 95 skips, one recovery, 15 folder reuses, zero folder creations and only
+156 imports. After checkpoint reload, rerun produces no additional POST requests.
+Production execution remains a separately reviewed operation; preview the real
+checkpoint and stop if counts, account, data fingerprints or conflicts differ.
+
+
+## Supported independent integrity auditing
+
+After migration, select the same conversations and click **Run read-only integrity
+audit** in the connected panel. It starts a backend worker and displays a separate
+audit result. **Download integrity audit** saves that report without replacing the
+migration report or checkpoint. Connect/reconnect, preview, reset and migration
+execution are blocked while the audit worker is active.
+
+CLI mode uses `ctxsplice migrate` with the same input/map/privacy/selection and
+`--manifest`, adding `--audit --report /path/to/private/new-audit.json`. It requires
+an existing private checkpoint and does not create a lock file, initialize state or
+write the checkpoint. Exit code 0 means a passed audit; 2 means review is required.
+The optional report is a new private file. Approval flags never cause audit writes.
+
+The audit independently reads selected tracked chats, verifies their expected
+supported graphs, mapped folder identities/names/access and migration markers,
+and streams the account export once to count markers and cross-check destination
+IDs. A checkpoint revision change during auditing invalidates the result. Titles
+and source/destination IDs appear in private reports for diagnosis; message bodies
+and credentials do not. Account-export records outside the selection may be read
+but are discarded, not logged or saved.
+
+The same streaming iterator handles uncertain-import marker reconciliation.
+NDJSON is split only on byte LF, not Python's Unicode `splitlines()`. Total export
+size is limited to 512 MiB, each record to 32 MiB and record count to 100,000.
+Authentication, network, parsing and budget failures leave the scan incomplete.
+No partial-stream replay or blind POST retry occurs. This is scoped marker auditing,
+not detection of unrelated manual copies with removed or changed metadata.
+
+Production validation completed with 252 verified chats, 15 preserved project
+folders, zero missing/duplicate markers and zero-import rerun. Exactly one chat
+had a documented three-NUL lossy transformation. It does not prove all exports,
+unsupported message types, shared permissions or target-container restarts.
+
+
+### Final supported-workflow disposable acceptance
+
+The repository test `test_disposable_nul_unicode_recovery_and_supported_audit`
+passed on a separate Open WebUI v0.13.4 instance. It created two uniquely named
+synthetic projects and branching chats; verified both graphs and folders; reported
+one three-NUL loss explicitly; preserved Unicode line separators through streamed
+export; recovered an existing unknown chat after durable checkpoint reload; and
+passed the supported independent marker audit with zero missing or duplicate
+markers. The subsequent plan proposed zero imports or folder creations. This test
+did not restart the target container and made no production requests.

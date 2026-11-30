@@ -21,6 +21,7 @@ PAGES = {
     'connected-migration': ('Connected migration', 'Connect Open WebUI with an API key, review a plan, migrate selected conversations, and recover from uncertain outcomes.'),
     'compatibility': ('Compatibility', 'Tested Open WebUI capabilities, provisional ChatGPT export support, and current preservation limits.'),
     'architecture': ('Architecture', 'Canonical models, adapter contracts, local Studio, and the connected migration engine.'),
+    'troubleshooting': ('Troubleshooting', 'Resolve folder conflicts, inspect verification failures, and safely resume or audit tracked migrations.'),
     'openwebui-import': ('Offline import guide', 'Prepare and review CtxSplice candidate files for an offline Open WebUI import.'),
 }
 

@@ -13,7 +13,7 @@ CtxSplice converts a ChatGPT conversation export into a platform-independent con
 
 The core is a local transformation pipeline with an optional connected migration workflow. The browser sends the chosen file to a loopback Python server. Offline processing needs no account credentials or outbound API calls. Connected mode uses an Open WebUI API credential to discover folders, prepare a read-only destination plan, and execute approved folder creation and conversation imports. It does not connect to the ChatGPT account or fetch its history. Durable migration manifests support recovery without a CtxSplice database or cloud account.
 
-Canonical JSON and Markdown preserve all graph nodes accepted by the source adapter. This does **not** mean every original export field or attachment is preserved: the current parser primarily carries text, graph structure, timestamps, project references, and provenance. Open WebUI serialization is a destination-specific representation with further limitations. The connected profile targets v0.13.4; its API connection, creation of named folders, associated conversation transfer, and readback checks have been verified with synthetic data. Live rerun duplicate prevention and post-restart persistence remain unverified.
+Canonical JSON and Markdown preserve all graph nodes accepted by the source adapter. This does **not** mean every original export field or attachment is preserved: the current parser primarily carries text, graph structure, timestamps, project references, and provenance. Open WebUI serialization is a destination-specific representation with further limitations. The connected profile targets v0.13.4; its API connection, creation of named folders, associated conversation transfer, and readback checks have been verified with synthetic data. Production recovery and zero-import rerun are validated for the preserved checkpoint. Connected target-container restart persistence remains unverified.
 
 ## 2. Architecture and code map
 
@@ -71,6 +71,9 @@ Selected canonical archive + explicit project names
 | `connectors/base.py` | Destination client protocol used by the migration engine |
 | `connectors/openwebui.py` | Version-pinned HTTP transport, authentication, bounded responses, GET retries |
 | `migration/engine.py` | Plan construction, approved execution, reconciliation, readback verification |
+| `migration/verification.py` | Strict field diagnostics and explicit lossy NUL transformation reporting |
+| `migration/audit.py` | Read-only graph/folder/marker integrity audit shared by CLI and Studio |
+| `connectors/ndjson.py` | Bounded byte-LF export framing that preserves Unicode line separators |
 | `migration/manifest.py` | Private atomic state and exclusive execution lock |
 | `migration/studio.py` | Backend-owned credentials, plan routes, background worker and progress |
 | `migration/cli.py` | `ctxsplice migrate` options and approval handling |
@@ -540,7 +543,7 @@ After import, authenticated reads check account ownership, actual folder ID, tit
 
 For uncertain imports, migration markers in metadata support bounded account-export reconciliation. Exactly one verified match can recover the operation; missing or ambiguous matches require review. POST requests are not blindly retried. On rerun, trusted manifest destination IDs are checked before skipping verified records. Losing the manifest, replacing the destination database, editing marker metadata, or using separate concurrent manifests can defeat duplicate prevention. Explicit reimports require separate approval and can create duplicates.
 
-Automated mocks exercise these failure and rerun cases. Live v0.13.4 synthetic acceptance confirmed two named folders, associated conversations and API readback. Live rerun duplicate prevention and persistence after container restart remain separate unverified checks. See [the compatibility matrix](compatibility.md) for the validation boundary.
+Automated mocks exercise these failure and rerun cases. Live v0.13.4 synthetic acceptance confirmed two named folders, associated conversations and API readback. Production recovery and zero-import rerun are validated; connected target-container restart persistence remains unverified. See [the compatibility matrix](compatibility.md) for the validation boundary.
 
 ## 13. Tests and GitHub Actions
 
@@ -645,3 +648,15 @@ For a focused code-reading order, start with `models.py`, then `adapters/chatgpt
 - [tests/test_web_controls.py](../tests/test_web_controls.py)
 
 Connected source entry points: [client](../src/ctxsplice/connectors/openwebui.py), [engine](../src/ctxsplice/migration/engine.py), [manifest](../src/ctxsplice/migration/manifest.py), [Studio routes](../src/ctxsplice/migration/studio.py), [CLI](../src/ctxsplice/migration/cli.py).
+
+
+## Read-only audit and production follow-up
+
+`migration/audit.py` independently checks the selected archive against the preserved
+checkpoint and authenticated destination readback, then streams markers with
+`connectors/ndjson.py`. The audit never imports, creates folders or saves checkpoints.
+Studio runs it in a worker and keeps its report separate from migration results;
+the CLI exposes `--audit`. Interrupted or bounded-out marker scans cannot pass.
+See [troubleshooting](troubleshooting.md) and [compatibility](compatibility.md) for
+precise limits, loss reporting and recovery rules. Production results validate the
+observed 252-chat/15-folder case, not universal lossless conversion.

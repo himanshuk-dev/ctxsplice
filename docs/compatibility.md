@@ -1,20 +1,23 @@
-# Provisional compatibility and validation gate
+# Compatibility, evidence and limitations
 
 | Component | Evidence | Status |
 | --- | --- | --- |
-| ChatGPT array/mapping parser | Invented fixtures only | Provisional |
+| ChatGPT array/mapping parser | Synthetic regressions and one real-world archive migration | Validated for the observed archive shapes; broader compatibility provisional |
 | Project association via `project_id` or `conversation_template_id` with `g-p-` prefix | Export metadata inspected locally; synthetic regression tests | Provisional |
 | Open WebUI v0.13.4 titles, user/assistant text, redaction, alternative branches | User-reported synthetic imports on a disposable instance | Confirmed for those tests; broader compatibility provisional |
 | Open WebUI v0.13.4 manual folder assignment and persistence | User-reported assignment and Docker restart test | Confirmed for those tests |
 | Open WebUI v0.13.4 automatic mapped-folder assignment | User confirmed request and response folder IDs, and membership after refreshing sidebar | Confirmed for synthetic file-import tests |
 | Connected authentication, discovery, planning | Actual browser/API validation on disposable v0.13.4 | Confirmed |
 | Connected folder creation, associated conversation import, read-back verification | User-completed live run corroborated by saved verified result: two mapped folders and two verified chats, matching the synthetic fixtures | Live-verified on v0.13.4 |
-| Connected rerun duplicate prevention, resume, post-restart persistence | Synthetic HTTP mock integration tests; no live rerun/restart evidence supplied | Implemented; live acceptance remains unverified |
+| Connected recovery and rerun duplicate prevention | Production recovery preserved 95 previously verified chats, reconciled one existing unknown chat, and imported only 156 remaining; independent audit found 252 unique markers and rerun proposed zero imports | Verified for that account/checkpoint; not an exactly-once guarantee |
+| NUL-character sanitization | Production field-level comparison confirmed exactly three U+0000 removals; disposable and automated regression validation | Explicit lossy v0.13.4 transformation; canonical source retained |
+| Unicode NDJSON export and independent audit | Production export contained 61 Unicode line separators; supported-workflow disposable test verified two synthetic graphs, folders and unique markers | Validated for those cases; bounded scanner is regression tested |
+| Connected container-restart persistence | Durable checkpoint reload and local Studio restart tested; no connected target-container restart acceptance | Target-container restart remains unverified |
 | Open WebUI v0.13.4 native envelope and explicit folder-ID forwarding | Local regressions plus actual pinned-source and served-build frontend functions with captured API | Source-contract validated; not live target acceptance |
 | Markdown/canonical local outputs | Automated local tests | Implemented |
 | User isolation, shared-folder permissions, other installed versions | Not tested | Unverified |
 
-The v0.13.4 evidence is scoped to the synthetic capabilities listed above. The
+The v0.13.4 evidence includes synthetic and the specific production validation listed above. It does not establish universal lossless migration. The
 candidate retains user/assistant parent/children/current-node history. Structural
 and other-role nodes are omitted from candidates, with surviving nodes reconnected
 through their ancestors; canonical JSON and Markdown retain the complete graph.
@@ -44,7 +47,7 @@ workflow requires explicit authentication, a reviewed plan, and approval.
 ZIP ingestion accepts `conversations.json` or a consecutive series of
 `conversations-NNN.json` arrays beginning at 000 in one directory. Numbered layouts
 have been observed in a user-provided directory screenshot; automated behavior is
-validated with synthetic fixtures, not that user's private content. Mixed layouts,
+covered by synthetic fixtures and the observed real-world archive migration; private content is not part of the repository. Mixed layouts,
 repeated numeric indices, and gaps are rejected. The tool does not interpret
 `export_manifest.json` or `conversation_summaries.json`; it cannot verify the final
 part count. JSON content compatibility remains provisional.
@@ -96,3 +99,25 @@ project instructions, knowledge, and memory. User-run previous file-import tests
 do not by themselves validate connected restart recovery. A subsequent live
 connected run completed folder creation and associated imports with verified
 read-back results; rerun/restart persistence still needs its own acceptance check.
+
+
+## Independent integrity audit
+
+Studio and `ctxsplice migrate --audit` share the same read-only audit engine.
+A passed audit requires selected payload fingerprints, authenticated graph/folder
+readback, unique destination IDs and exactly one account-owned export marker per
+tracked conversation. Unknown records, mismatched fields, missing/duplicate markers,
+export denial, malformed NDJSON or exceeded budgets prevent a pass. A failed or
+partial scan never reports zero duplicates as established fact.
+
+Regular API responses are capped at 64 MiB. The export iterator streams at most
+512 MiB, 100,000 records and 32 MiB per record. Parsed-record memory adds overhead;
+large graphs and normal export rendering still occupy memory. Only LF bytes delimit
+NDJSON records; U+0085, U+2028 and U+2029 in strings are preserved. No stream retry
+occurs after partial output, preventing duplicate counts on replay.
+
+The current serializer preserves message timestamps at integer-second precision;
+original conversation creation/update timestamps are not carried into native rows.
+NUL acceptance applies only to message content and only on v0.13.4. Other string
+changes, including surrogate removal, still fail strict verification. IDs, roles,
+parents, children, active node and expected assistant completion flags remain strict.
