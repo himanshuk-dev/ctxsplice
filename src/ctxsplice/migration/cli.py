@@ -81,7 +81,7 @@ def main(argv=None):
             with os.fdopen(fd, 'w', encoding='utf-8') as stream:
                 json.dump(result, stream, sort_keys=True, indent=2); stream.write('\n')
         print(json.dumps(result, sort_keys=True, indent=2))
-        return 0 if result.get('ready', result.get('status') in {'verified', 'completed_with_omissions'}) else 2
+        return 0 if result.get('ready', result.get('status') in {'verified', 'verified_with_transformations', 'completed_with_omissions'}) else 2
     except BridgeError as error:
         print(f'error: {error}', file=sys.stderr)
         return 2

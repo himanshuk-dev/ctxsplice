@@ -83,6 +83,9 @@ def target():
                     cid = 'chat-' + str(len(server.chats) + 1)
                     record = copy.deepcopy(value)
                     record.update(id=cid, user_id=server.user)
+                    if getattr(server, 'strip_nuls', False):
+                        for message in record['chat']['history']['messages'].values():
+                            message['content'] = message['content'].replace('\x00', '')
                     if server.clear_folder:
                         record['folder_id'] = None
                     server.chats[cid] = record; result.append(record)
@@ -437,3 +440,134 @@ def test_api_key_identity_uses_verified_user_route_not_human_session_route(targe
     assert ('GET','/api/v1/users/user/status') in target.calls
     assert ('GET','/api/v1/auths/') not in target.calls
     assert not any(method == 'POST' for method, _ in target.calls)
+
+
+def test_nul_normalization_import_recovery_and_rerun(target, archive, tmp_path):
+    target.strip_nuls = True
+    archive.conversations[0].messages[1].text = 'Synthetic\x00question\x00with\x00separators'
+    client, store, state, plan = setup(target, archive, tmp_path)
+    report, state = execute(client, archive, store, state, plan)
+    assert report['status'] == 'verified_with_transformations'
+    cid = archive.conversations[0].id
+    record = state['conversations'][cid]
+    assert record['verification']['transformations'][0]['removed_count'] == 3
+    assert '\x00' in archive.conversations[0].messages[1].text
+    record['status'] = 'unknown'  # Existing pre-fix manifest, not a new import.
+    record.pop('verification')
+    store.save(state)
+    posts = sum(method == 'POST' for method, _ in target.calls)
+    plan = build_plan(client, archive, state, 'synthetic-export-sha')
+    assert next(o for o in plan['conversations'] if o['conversation_id'] == cid)['action'] == 'recover'
+    report, state = execute(client, archive, store, state, plan)
+    assert report['status'] == 'verified_with_transformations'
+    assert sum(method == 'POST' for method, _ in target.calls) == posts
+    state = store.load(client.identity, 'synthetic-export-sha')  # Restart-equivalent durable reload.
+    assert build_plan(client, archive, state, 'synthetic-export-sha')['counts']['imports'] == 0
+
+
+
+def test_recovery_plan_preserves_95_chats_15_folders_and_156_pending(target, tmp_path):
+    from ctxsplice.models import Conversation, Message, Provenance, Project, digest
+    from ctxsplice.migration.engine import candidate_chats, payload_fingerprint
+    conversations = []
+    projects = [Project('project-' + str(i), 'Synthetic project ' + str(i)) for i in range(15)]
+    for i in range(252):
+        text = 'Synthetic question' + ('\x00A\x00B\x00' if i == 95 else '')
+        conversations.append(Conversation('synthetic-' + str(i), 'Synthetic chat ' + str(i),
+            [Message('u', None, 'user', text, 100.0), Message('a', 'u', 'assistant', 'First', 101.0),
+             Message('b', 'u', 'assistant', 'Alternative', 102.0)], 'b',
+            source_project_id='source-' + str(i % 15), project_id=projects[i % 15].id,
+            provenance=[Provenance('synthetic', '0'*64, i, 'original-' + str(i))]))
+    archive = Archive(conversations, projects)
+    client, store, state, _ = setup(target, archive, tmp_path)
+    folder_map = {}
+    for project in projects:
+        fid = 'existing-folder-' + project.id
+        folder_map[project.id] = fid
+        target.folders[fid] = {'id':fid, 'name':project.name,'user_id':target.user,'write_access':True}
+        state['folders'][project.id] = {'status':'mapped','name':project.name,'folder_id':fid}
+    for i, chat in enumerate(candidate_chats(archive, folder_map)[:96]):
+        cid = chat['id']; did = 'existing-chat-' + str(i); marker = 'marker-' + str(i)
+        state['conversations'][cid] = {'status':'unknown' if i == 95 else 'verified',
+            'destination_chat_id':did, 'payload_fingerprint':payload_fingerprint(chat), 'marker':marker,
+            'project_id':conversations[i].project_id}
+        chat['meta']['ctxsplice_migration'] = {'schema_version':1,'marker':marker}
+        chat.update(id=did, user_id=target.user)
+        for message in chat['chat']['history']['messages'].values():
+            message['content'] = message['content'].replace('\x00', '')
+        target.chats[did] = chat
+    store.save(state)
+    plan = build_plan(client, archive, state, 'synthetic-export-sha')
+    from collections import Counter
+    assert Counter(o['action'] for o in plan['conversations']) == {'skip':95,'recover':1,'import':156}
+    assert plan['counts']['reuse_folders'] == 15 and plan['counts']['create_folders'] == 0
+    report, state = execute(client, archive, store, state, plan)
+    assert report['status'] == 'verified_with_transformations'
+    assert report['summary'] == {'verified':252,'unresolved':0,'remaining':0,'lossy_conversations':1}
+    assert len(target.chats) == 252 and len(target.folders) == 15
+    assert target.import_requests == 156
+    before = len([c for c in target.calls if c[0] == 'POST'])
+    restored = store.load(client.identity, 'synthetic-export-sha')
+    plan = build_plan(client, archive, restored, 'synthetic-export-sha')
+    assert plan['counts']['imports'] == 0
+    execute(client, archive, store, restored, plan)
+    assert len([c for c in target.calls if c[0] == 'POST']) == before
+
+
+
+@pytest.mark.parametrize('field,value', [
+    ('content', 'Unexpected corruption'), ('role', 'system'), ('id', 'different'),
+    ('parentId', 'missing'), ('childrenIds', ['unexpected']), ('timestamp', 999),
+    ('done', False)])
+def test_normalization_never_masks_unrelated_fields(field, value):
+    from types import SimpleNamespace
+    from ctxsplice.migration.engine import verify_chat
+    expected = {'folder_id':'f', 'meta':{'ctxsplice_project':{'id':'p','name':'Synthetic'}},
+        'chat':{'title':'Synthetic', 'history':{'currentId':'a', 'messages':{
+            'u':{'id':'u','role':'user','content':'A\x00B\x00C\x00','parentId':None,'childrenIds':['a'],'timestamp':100},
+            'a':{'id':'a','role':'assistant','content':'Reply','parentId':'u','childrenIds':[],'timestamp':101,'done':True}}}}}
+    actual = copy.deepcopy(expected);actual.update(id='d',user_id='owner')
+    actual['chat']['history']['messages']['u']['content']='ABC'
+    actual['chat']['history']['messages']['a'][field]=value
+    client=SimpleNamespace(version='0.13.4',user_id='owner',chat=lambda _:actual)
+    with pytest.raises(ConnectorError) as exc:
+        verify_chat(client,expected,'d')
+    assert any(item['field'].endswith('.'+field) for item in exc.value.details['mismatches'])
+    assert exc.value.details['transformations'][0]['removed_count']==3
+    assert 'Unexpected corruption' not in json.dumps(exc.value.details)
+
+
+
+def test_normalization_is_version_scoped_and_requires_exact_remainder():
+    from types import SimpleNamespace
+    from ctxsplice.migration.engine import verify_chat
+    expected={'folder_id':None,'meta':{'ctxsplice_project':None},'chat':{'title':'Synthetic','history':{
+        'currentId':'u','messages':{'u':{'id':'u','role':'user','content':'A\x00B','parentId':None,'childrenIds':[]}}}}}
+    actual=copy.deepcopy(expected);actual.update(id='d',user_id='owner')
+    actual['chat']['history']['messages']['u']['content']='AB'
+    client=SimpleNamespace(version='other',user_id='owner',chat=lambda _:actual)
+    with pytest.raises(ConnectorError):verify_chat(client,expected,'d')
+    client.version='0.13.4'
+    assert verify_chat(client,expected,'d')['result']=='verified_with_transformations'
+    actual['chat']['history']['messages']['u']['content']='A B'
+    with pytest.raises(ConnectorError):verify_chat(client,expected,'d')
+
+
+
+def test_recheck_failure_does_not_report_stale_verified_status(target, archive, tmp_path):
+    client, store, state, plan = setup(target, archive, tmp_path)
+    _, state = execute(client, archive, store, state, plan)
+    plan = build_plan(client, archive, state, 'synthetic-export-sha')
+    cid = archive.conversations[0].id
+    did = state['conversations'][cid]['destination_chat_id']
+    history = copy.deepcopy(state['conversations'][cid])
+    target.chats[did]['chat']['history']['messages']['u']['content'] = 'Changed after review'
+    posts = target.import_requests
+    result, state = execute(client, archive, store, state, plan)
+    assert result['status'] == 'needs_review'
+    assert result['summary']['verified'] == 0 and result['summary']['unresolved'] == 1
+    assert state['conversations'][cid]['status'] == 'unknown'
+    assert state['conversations'][cid]['destination_chat_id'] == did
+    assert state['conversations'][cid]['marker'] == history['marker']
+    assert result['conversations'][0]['verification']['mismatches'][0]['field'].endswith('.content')
+    assert target.import_requests == posts

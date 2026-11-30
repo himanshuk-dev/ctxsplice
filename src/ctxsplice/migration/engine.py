@@ -7,6 +7,7 @@ from ..connectors.openwebui import ConnectorError
 from ..connectors.base import MigrationClient
 from ..models import BridgeError, digest
 from .manifest import now, revision
+from .verification import inspect_chat
 
 
 def candidate_chats(archive, folder_map=None):
@@ -29,35 +30,14 @@ def assert_folder(client, folder_id, name=None):
 
 
 def verify_chat(client, expected, chat_id):
-    actual = client.chat(chat_id)
-    if actual['id'] != chat_id or actual['user_id'] != client.user_id:
-        raise ConnectorError('verification', 'Imported chat does not belong to the approved destination account')
-    if actual.get('folder_id') != expected.get('folder_id'):
-        raise ConnectorError('verification', 'Imported chat folder assignment does not match')
-    chat = actual.get('chat')
-    if not isinstance(chat, dict) or not isinstance(chat.get('history'), dict):
-        raise ConnectorError('verification', 'Imported chat history is malformed')
-    history = chat['history']
-    wanted = expected['chat']['history']
-    messages = history.get('messages')
-    if not isinstance(messages, dict):
-        raise ConnectorError('verification', 'Imported chat messages are malformed')
-    if (chat.get('title') != expected['chat']['title']
-            or history.get('currentId') != wanted['currentId']
-            or set(messages) != set(wanted['messages'])):
-        raise ConnectorError('verification', 'Imported title, message count, or active branch does not match')
-    for mid, message in wanted['messages'].items():
-        found = messages[mid]
-        if (not isinstance(found, dict)
-                or any(found.get(k) != message.get(k) for k in ['id', 'role', 'content', 'parentId'])
-                or not isinstance(found.get('childrenIds'), list)
-                or any(not isinstance(v, str) for v in found['childrenIds'])
-                or sorted(found['childrenIds']) != sorted(message['childrenIds'])
-                or ('timestamp' in message and found.get('timestamp') != message['timestamp'])):
-            raise ConnectorError('verification', 'Imported message content, timestamp, or branch links do not match')
-    if not isinstance(actual.get('meta'), dict) or actual['meta'].get('ctxsplice_project') != expected['meta']['ctxsplice_project']:
-        raise ConnectorError('verification', 'Imported project metadata does not match')
-    return actual
+    try:
+        return inspect_chat(client, expected, chat_id)
+    except ConnectorError as error:
+        if not hasattr(error, 'details'):
+            error.details = {'destination_exists': False if error.status == 404 else None,
+                             'destination_chat_id': chat_id, 'result': 'unresolved',
+                             'recovery_action': 'Read and reconcile destination before any reimport'}
+        raise
 
 
 def build_plan(client: MigrationClient, archive, manifest, source_fingerprint, *, folder_choices=None,
@@ -125,7 +105,8 @@ def build_plan(client: MigrationClient, archive, manifest, source_fingerprint, *
         chat = supported.get(cid)
         op = {'conversation_id': cid, 'project_id': conversation.project_id,
               'source_project_id': conversation.source_project_id, 'action': 'import',
-              'reimport': cid in reimport and cid in manifest['conversations']}
+              'reimport': cid in reimport and cid in manifest['conversations'],
+              'title': conversation.title, 'source_ids': [p.source_id for p in conversation.provenance]}
         if chat is None:
             op.update(action='unsupported', reason='No supported user/assistant messages')
         elif conversation.project_id is None and conversation.source_project_id is not None and not allow_unmapped:
@@ -147,9 +128,14 @@ def build_plan(client: MigrationClient, archive, manifest, source_fingerprint, *
                                 did = matches[0]['id']
                         if not did:
                             raise ConnectorError('unknown', 'Prior import outcome is unknown; no blind retry; reconcile or explicitly approve reimport')
-                        verify_chat(client, chat, did)
+                        tracked = deepcopy(chat)
+                        if old.get('marker'):
+                            tracked['meta']['ctxsplice_migration'] = {'schema_version': 1, 'marker': old['marker']}
+                        verification = verify_chat(client, tracked, did)
+                        op['verification'] = verification
                         op.update(action='skip' if old.get('status') == 'verified' else 'recover', destination_chat_id=did)
-                    except (ConnectorError, KeyError, TypeError):
+                    except (ConnectorError, KeyError, TypeError) as error:
+                        op['verification'] = getattr(error, 'details', {'result': 'unresolved', 'destination_exists': None})
                         op.update(action='conflict', reason='Tracked chat could not be verified; check destination state before explicitly reimporting')
         conversation_ops.append(op)
     counts = {'projects': len(used), 'conversations': len(conversation_ops),
@@ -157,9 +143,12 @@ def build_plan(client: MigrationClient, archive, manifest, source_fingerprint, *
               'reuse_folders': sum(o['action'] == 'reuse' for o in folder_ops),
               'imports': sum(o['action'] == 'import' for o in conversation_ops),
               'already_migrated': sum(o['action'] in {'skip', 'recover'} for o in conversation_ops),
+              'skipped_verified': sum(o['action'] == 'skip' for o in conversation_ops),
+              'recoveries': sum(o['action'] == 'recover' for o in conversation_ops),
               'unassigned': sum(c.project_id is None for c in archive.conversations),
               'unsupported': sum(o['action'] == 'unsupported' for o in conversation_ops),
               'reimports': sum(o['reimport'] and o['action'] == 'import' for o in conversation_ops),
+              'lossy_conversations': sum(bool(o.get('verification', {}).get('transformations')) for o in conversation_ops),
               'conflicts': sum(o['action'] == 'conflict' for o in folder_ops + conversation_ops)}
     plan = {'schema_version': 1, 'destination': 'openwebui', 'version': client.version,
             'destination_identity': client.identity, 'destination_url': client.base_url, 'source_export_fingerprint': source_fingerprint,
@@ -202,6 +191,7 @@ def execute_plan(client: MigrationClient, archive, plan, manifest, store, *, app
         report = {'schema_version': 1, 'plan_id': plan['plan_id'], 'destination_identity': client.identity,
                   'started_at': now(), 'folders': [], 'conversations': [], 'status': 'running'}
         folder_map = {}
+        active_cid = None
         try:
             for op in plan['folders']:
                 pid = op['project_id']
@@ -234,11 +224,16 @@ def execute_plan(client: MigrationClient, archive, plan, manifest, store, *, app
                     report['conversations'].append({'conversation_id': cid, 'status': 'unsupported'})
                 elif op['action'] in {'skip', 'recover'}:
                     progress({'stage': 'verification', 'conversation_id': cid})
-                    verify_chat(client, chats[cid], op['destination_chat_id'])
                     record = state['conversations'][cid]
-                    record.update(status='verified', destination_chat_id=op['destination_chat_id'], verified_at=now(), error=None)
+                    tracked = deepcopy(chats[cid])
+                    if record.get('marker'):
+                        tracked['meta']['ctxsplice_migration'] = {'schema_version': 1, 'marker': record['marker']}
+                    active_cid = cid
+                    verification = verify_chat(client, tracked, op['destination_chat_id'])
+                    record.update(status='verified', destination_chat_id=op['destination_chat_id'], verified_at=now(), error=None, verification=verification)
                     store.save(state)
-                    report['conversations'].append({'conversation_id': cid, 'status': 'skipped_verified', 'destination_chat_id': op['destination_chat_id']})
+                    report['conversations'].append({'conversation_id': cid, 'status': 'skipped_verified', 'destination_chat_id': op['destination_chat_id'], 'verification': verification})
+                    active_cid = None
                 else:
                     pending.append(op)
             for start in range(0, len(pending), batch_size):
@@ -286,20 +281,25 @@ def execute_plan(client: MigrationClient, archive, plan, manifest, store, *, app
                         record.update(status='imported', destination_chat_id=result['id'])
                         store.save(state)
                         progress({'stage': 'verification', 'conversation_id': cid})
-                        verify_chat(client, payload, result['id'])
-                        record.update(status='verified', verified_at=now(), error=None)
+                        verification = verify_chat(client, payload, result['id'])
+                        record.update(status='verified', verified_at=now(), error=None, verification=verification)
                         store.save(state)
-                        report['conversations'].append({'conversation_id': cid, 'status': 'verified', 'destination_chat_id': result['id']})
+                        report['conversations'].append({'conversation_id': cid, 'status': 'verified', 'destination_chat_id': result['id'], 'verification': verification})
                 except ConnectorError as error:
                     for op in batch:
                         record = state['conversations'][op['conversation_id']]
                         if record['status'] != 'verified':
-                            record.update(status='unknown', error={'code': error.code, 'http_status': error.status})
+                            record.update(status='unknown', error={'code': error.code, 'http_status': error.status, 'details': getattr(error, 'details', None)})
                     store.save(state)
                     raise
             report['status'] = 'verified' if not any(o['action'] == 'unsupported' for o in plan['conversations']) else 'completed_with_omissions'
         except ConnectorError as error:
-            report.update(status='needs_review', error={'code': error.code, 'message': str(error), 'http_status': error.status})
+            if active_cid is not None:
+                record = state['conversations'][active_cid]
+                record.update(status='unknown', error={'code': error.code, 'http_status': error.status,
+                                                     'details': getattr(error, 'details', None)})
+                store.save(state)
+            report.update(status='needs_review', error={'code': error.code, 'message': str(error), 'http_status': error.status, 'details': getattr(error, 'details', None)})
         finally:
             report['finished_at'] = now()
             # Report includes every selected outcome, even after an early stop.
@@ -310,6 +310,25 @@ def execute_plan(client: MigrationClient, archive, plan, manifest, store, *, app
                     record = state['conversations'].get(cid, {})
                     report['conversations'].append({'conversation_id': cid, 'status': record.get('status', 'not_started'),
                                                      'destination_chat_id': record.get('destination_chat_id'), 'error': record.get('error')})
+            by_id = {op['conversation_id']: op for op in plan['conversations']}
+            for row in report['conversations']:
+                op = by_id[row['conversation_id']]
+                row.update(title=op['title'], source_ids=op['source_ids'])
+                row.setdefault('verification', state['conversations'].get(row['conversation_id'], {}).get('verification'))
+                if row.get('error') and row['error'].get('details'):
+                    row['verification'] = row['error']['details']
+                row['recovery_action'] = ('Recheck and reuse existing chat; do not reimport' if row.get('destination_chat_id')
+                    else 'Import only after a fresh approved plan')
+            report['summary'] = {
+                'verified': sum(r['status'] in {'verified', 'skipped_verified'} for r in report['conversations']),
+                'unresolved': sum(r['status'] == 'unknown' for r in report['conversations']),
+                'remaining': sum(r['status'] == 'not_started' for r in report['conversations']),
+                'lossy_conversations': sum(bool((r.get('verification') or {}).get('transformations')) for r in report['conversations'])}
+            if report['status'] == 'verified' and report['summary']['lossy_conversations']:
+                report['status'] = 'verified_with_transformations'
+            report['requires_fresh_plan'] = True
+            report['safe_to_resume_without_review'] = False
+            report['resume_instruction'] = 'Preserve state; generate and review a fresh plan. Never reset state or blindly reimport.'
             report['counts'] = dict(Counter(r['status'] for r in report['conversations']))
             state['last_report'] = report
             store.save(state)
