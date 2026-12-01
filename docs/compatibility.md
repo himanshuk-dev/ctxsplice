@@ -117,7 +117,34 @@ NDJSON records; U+0085, U+2028 and U+2029 in strings are preserved. No stream re
 occurs after partial output, preventing duplicate counts on replay.
 
 The current serializer preserves message timestamps at integer-second precision;
-original conversation creation/update timestamps are not carried into native rows.
+available conversation creation/update dates are now carried into native rows for future imports.
 NUL acceptance applies only to message content and only on v0.13.4. Other string
 changes, including surrogate removal, still fail strict verification. IDs, roles,
 parents, children, active node and expected assistant completion flags remain strict.
+
+### Conversation dates and folder ordering (future imports)
+
+New imports preserve ChatGPT conversation `create_time` and `update_time` as
+optional canonical `created_at` and `updated_at`, with source-field provenance
+and the conversation's artifact/member/record provenance. Fractional seconds are
+truncated to integer Unix seconds. Missing/null values remain absent from the
+Open WebUI envelope; invalid, non-positive or out-of-range values fail validation.
+The v0.13.4 import API accepts these fields at envelope level. Folder ordering
+uses the row `updated_at`; unread chats can be prioritized ahead of read chats.
+Message dates alone do not determine folder order.
+
+Existing graph IDs and deduplication fingerprints are unchanged: row dates are
+metadata, not graph identity. New payload fingerprints include supplied row dates.
+For a tracked legacy import, only an exact match of its previous envelope with
+row dates omitted retains the legacy contract. Its saved fingerprint, marker and
+destination ID are not rewritten. Missing legacy dates are not fabricated or
+backfilled. Independent auditing and unknown recovery use the same contract.
+When row dates were supplied at import, readback checks them strictly; a changed
+destination date blocks reconciliation instead of overwriting newer activity.
+
+This change does not reorder the completed production migration. New-activity
+conflicts require review; do not reimport to resolve them. Automated HTTP tests
+cover ordering inputs, recovery and checkpoint compatibility. The opt-in live
+historical-ordering test requires a disposable v0.13.4 target. Authenticated live
+validation of this timestamp extension is pending; earlier production validation
+does not establish historical row-date preservation.

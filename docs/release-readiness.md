@@ -83,9 +83,9 @@ private reports or checkpoint files are included as project artifacts.
    permissions remain unverified. Local Studio restart and durable reload are tested.
 4. Broad ChatGPT export compatibility and other Open WebUI versions remain limited;
    the connector accepts only v0.13.4.
-5. Message timestamps use integer seconds in candidates. Original conversation-row
-   timestamps, attachments, project instructions, knowledge and memories are not
-   migrated. Unsupported roles remain only in canonical/Markdown outputs.
+5. Message timestamps use integer seconds in candidates. Future imports preserve available conversation-row dates; the completed
+   production migration retains its import-time row dates. Attachments, project
+   instructions, knowledge and memories are not migrated. Unsupported roles remain only in canonical/Markdown outputs.
 6. Marker auditing is scoped to a trusted preserved checkpoint and importing
    account. Altered/removed markers, external manual copies, lost checkpoints and
    separate concurrent state files prevent a global exactly-once guarantee.

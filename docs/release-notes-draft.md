@@ -26,8 +26,10 @@ NUL loss, Unicode framing, unknown-state recovery and independent auditing.
 
 The connected profile remains Open WebUI v0.13.4 only. This is not a completely
 lossless import: the validated production case removed three NUL characters in
-one message. Unsupported roles, attachment bytes, native conversation-level
-timestamps, instructions, knowledge and memories remain outside the target
+one message. Future imports now preserve available conversation-level row dates
+in integer seconds, with strict readback and exact legacy-checkpoint compatibility.
+Earlier imports retain their original import-time row dates. Unsupported roles,
+attachment bytes, instructions, knowledge and memories remain outside the target
 contract. Canonical JSON retains the accepted source graph and provenance.
 
 Preserve the same private migration checkpoint and source/map/privacy/selection

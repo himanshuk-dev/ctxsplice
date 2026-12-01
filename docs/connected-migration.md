@@ -373,3 +373,59 @@ export; recovered an existing unknown chat after durable checkpoint reload; and
 passed the supported independent marker audit with zero missing or duplicate
 markers. The subsequent plan proposed zero imports or folder creations. This test
 did not restart the target container and made no production requests.
+
+### Conversation dates and folder ordering (future imports)
+
+New imports preserve ChatGPT conversation `create_time` and `update_time` as
+optional canonical `created_at` and `updated_at`, with source-field provenance
+and the conversation's artifact/member/record provenance. Fractional seconds are
+truncated to integer Unix seconds. Missing/null values remain absent from the
+Open WebUI envelope; invalid, non-positive or out-of-range values fail validation.
+The v0.13.4 import API accepts these fields at envelope level. Folder ordering
+uses the row `updated_at`; unread chats can be prioritized ahead of read chats.
+Message dates alone do not determine folder order.
+
+Existing graph IDs and deduplication fingerprints are unchanged: row dates are
+metadata, not graph identity. New payload fingerprints include supplied row dates.
+For a tracked legacy import, only an exact match of its previous envelope with
+row dates omitted retains the legacy contract. Its saved fingerprint, marker and
+destination ID are not rewritten. Missing legacy dates are not fabricated or
+backfilled. Independent auditing and unknown recovery use the same contract.
+When row dates were supplied at import, readback checks them strictly; a changed
+destination date blocks reconciliation instead of overwriting newer activity.
+
+This change does not reorder the completed production migration. New-activity
+conflicts require review; do not reimport to resolve them. Automated HTTP tests
+cover ordering inputs, recovery and checkpoint compatibility. The opt-in live
+historical-ordering test requires a disposable v0.13.4 target. Authenticated live
+validation of this timestamp extension is pending; earlier production validation
+does not establish historical row-date preservation.
+
+### Existing imports: read-only historical-ordering feasibility
+
+The reviewed v0.13.4 importer accepts row dates only when creating a new chat
+UUID. The normal update API cannot set database row dates. Setting nested JSON
+dates does not change folder sorting; history writes touch the row to the current
+time. No supported API backfill is currently implemented or recommended.
+
+Keep existing conversations and checkpoints intact. Reimport/delete-and-replace
+would change IDs, duplicate markers and endanger post-migration activity. Writing
+chats in a chosen sequence fabricates dates. Direct SQL is outside the supported
+connector, bypasses application checks and introduces concurrent-write risks.
+Neither workaround is acceptable for this future-import fix.
+
+A future owner-authorized, timestamp-only API with atomic preconditions could
+support a separately approved backfill. First inventory IDs, folders, markers,
+complete graphs and native row dates read-only; compare with the original archive
+and migration baseline, including documented transformations. Exclude chats with
+new messages, branch changes, edits, advanced activity or uncertain history. An
+unchanged graph alone cannot prove absence of non-message activity. Preview all
+changes and test forward/rollback behavior on a disposable instance.
+
+Before an approved backfill, save private immutable backups of original row dates
+and relevant readback hashes. The endpoint must condition writes on unchanged
+rows/version and graph, changing only approved dates. Roll back by ID using saved
+row dates only when the row still matches the backfill result; stop on intervening
+activity. Never restore a whole database over newer conversations. At present,
+there is no supported timestamp setter for either forward changes or rollback,
+so preservation of the current production state is the safe strategy.
