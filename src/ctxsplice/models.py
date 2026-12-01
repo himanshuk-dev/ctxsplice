@@ -53,7 +53,15 @@ class Conversation:
     project_id: str | None = None
     provenance: list[Provenance] = field(default_factory=list)
 
+    # Optional v1 extension: absent values retain the legacy payload contract.
+    created_at: int | None = None
+    updated_at: int | None = None
+    timestamp_provenance: dict[str, str] = field(default_factory=dict)
+
     def validate(self):
+        for value in (self.created_at, self.updated_at):
+            if value is not None and (type(value) is not int or value <= 0 or value > 2**63 - 1):
+                raise BridgeError("Invalid conversation timestamp")
         nodes = {m.id: m for m in self.messages}
         if len(nodes) != len(self.messages):
             raise BridgeError("Duplicate node IDs")
@@ -73,7 +81,7 @@ class Conversation:
             done.update(path)
 
     def fingerprint(self):
-        # Conservative deduplication: graph identity, text, timestamps and source
+        # Conservative deduplication: graph identity, text, message timestamps and source
         # project must all agree. Titles and provenance do not define identity.
         return digest({"nodes": [
             {k: v for k, v in asdict(m).items() if k != "provenance"}

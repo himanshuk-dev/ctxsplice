@@ -34,6 +34,15 @@ def process(archive, policy, mapping):
         key = (conversation.fingerprint(), target)
         if key in unique:
             existing = unique[key]
+            # Row dates do not change legacy graph IDs, but must not be lost
+            # when duplicate records contribute additional source metadata.
+            for name in ('created_at', 'updated_at'):
+                incoming, retained = getattr(conversation, name), getattr(existing, name)
+                if incoming is not None and retained is not None and incoming != retained:
+                    raise BridgeError("Duplicate conversation has conflicting row timestamps")
+                if retained is None and incoming is not None:
+                    setattr(existing, name, incoming)
+            existing.timestamp_provenance.update(conversation.timestamp_provenance)
             existing.provenance.extend(p for p in conversation.provenance if p not in existing.provenance)
             by_id = {m.id: m for m in existing.messages}
             for message in conversation.messages:

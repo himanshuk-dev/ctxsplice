@@ -48,11 +48,15 @@ class OpenWebUICandidate:
             if current is None:
                 current = next((nid for nid in reversed(list(retained)) if not children[nid]), next(iter(retained)))
             # The Settings importer forwards chat and envelope-level folder_id.
-            # Native export's user_id/title/timestamps are not routing requirements.
+            # Row dates affect historical ordering, independently of message dates.
             chats.append({'id':c.id, 'chat': {'title':c.title, 'models':[],
                 'history':{'messages':messages, 'currentId':current}},
                 'folder_id':self.folder_map.get(c.project_id),
                 'meta':{'ctxsplice_project':{'id':c.project_id, 'name':names.get(c.project_id)}}})
+            c.validate()
+            for key in ('created_at', 'updated_at'):
+                if getattr(c, key) is not None:
+                    chats[-1][key] = getattr(c, key)
         return chats
 
     def render(self, archive):

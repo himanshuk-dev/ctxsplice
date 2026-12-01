@@ -34,7 +34,7 @@ def audit_archive(client, archive, manifest, source_fingerprint, progress=None):
             report['folders'].append({'project_id': project.id, 'folder_id': row['folder_id'], 'status': 'verified'})
         except ConnectorError as error:
             report['errors'].append({'project_id': project.id, 'code': error.code, 'message': str(error)})
-    chats = {c['id']: c for c in candidate_chats(archive, folder_map)}
+    chats = {c['id']: c for c in candidate_chats(archive, folder_map, manifest)}
     wanted = {}; destination_ids = []
     for conversation in archive.conversations:
         cid = conversation.id; record = manifest['conversations'].get(cid, {})

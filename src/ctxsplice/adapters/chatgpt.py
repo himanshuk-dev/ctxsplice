@@ -9,6 +9,15 @@ def _string(value):
     return value
 
 
+def _conversation_time(value):
+    if value is None:
+        return None
+    if (isinstance(value, bool) or not isinstance(value, (int, float))
+            or (isinstance(value, float) and not math.isfinite(value)) or not 1 <= value < 2**63):
+        raise BridgeError("Invalid conversation timestamp")
+    return int(value)  # Open WebUI row timestamps are whole Unix seconds.
+
+
 class ChatGPTSource:
     def parse(self, data, artifact_sha256):
         if not isinstance(data, list):
@@ -71,6 +80,13 @@ class ChatGPTSource:
                     raise BridgeError("Invalid message timestamp")
                 nodes.append(Message(nid, parent, role, text, timestamp, provenance=[provenance]))
             conversation = Conversation(cid, title, nodes, record.get("current_node"), project, provenance=[provenance])
+            conversation.created_at = _conversation_time(record.get("create_time"))
+            conversation.updated_at = _conversation_time(record.get("update_time"))
+            conversation.timestamp_provenance = {
+                target: "chatgpt." + source + ";unix-seconds;fraction-truncated"
+                for target, source in [("created_at", "create_time"), ("updated_at", "update_time")]
+                if getattr(conversation, target) is not None
+            }
             conversation.validate()
             conversations.append(conversation)
         if any(c.source_project_id for c in conversations):

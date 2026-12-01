@@ -97,3 +97,58 @@ def test_disposable_nul_unicode_recovery_and_supported_audit():
         fd=os.open(store.path.with_name('acceptance-audit.json'),os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
         with os.fdopen(fd,'w') as stream:json.dump(audit,stream,indent=2)
     finally:client.close()
+
+
+@pytest.mark.skipif(os.environ.get('CTXSPLICE_LIVE_DISPOSABLE') != '1',
+                    reason='Live writes require explicit disposable-target opt-in')
+def test_disposable_historical_timestamps_recovery_and_ordering():
+    from ctxsplice.models import Archive, Conversation, Message, Project
+    from ctxsplice.migration.audit import audit_archive
+    required=['CTXSPLICE_LIVE_URL','CTXSPLICE_OPENWEBUI_TOKEN','CTXSPLICE_LIVE_STATE']
+    assert all(os.environ.get(k) for k in required)
+    client=OpenWebUIClient(os.environ['CTXSPLICE_LIVE_URL'],os.environ['CTXSPLICE_OPENWEBUI_TOKEN'],
+        allow_http=os.environ.get('CTXSPLICE_LIVE_ALLOW_HTTP')=='1')
+    try:
+        client.connect();assert client.version=='0.13.4'
+        store=ManifestStore(os.environ['CTXSPLICE_LIVE_STATE']);run=digest(str(store.path.resolve()))[:10]
+        archive=Archive([Conversation('dates-'+run+'-'+str(i),'Synthetic historical '+str(i),
+            [Message('u',None,'user','Synthetic question',1500000000),
+             Message('a','u','assistant','First',1500000001),
+             Message('b','u','assistant','Alternate',1500000002)],'b',project_id='dates',
+             created_at=1500000000,updated_at=1600000000+i*100000000) for i in range(2)],
+             [Project('dates','CtxSplice historical dates '+run)])
+        sha=digest(archive.to_dict());state=store.load(client.identity,sha)
+        plan=build_plan(client,archive,state,sha);assert plan['ready']
+        # Lose the first successful response locally, without retrying the POST.
+        from ctxsplice.connectors.openwebui import ConnectorError
+        original_import=client.import_chats
+        def interrupted(payloads):
+            original_import(payloads)
+            raise ConnectorError('response', 'Synthetic interrupted response')
+        client.import_chats=interrupted
+        result,state=execute_plan(client,archive,plan,state,store,approved_plan_id=plan['plan_id'])
+        assert result['status']=='needs_review'
+        client.import_chats=original_import
+        state=store.load(client.identity,sha)
+        plan=build_plan(client,archive,state,sha)
+        assert plan['ready'] and plan['counts']['recoveries']==1 and plan['counts']['imports']==1
+        result,state=execute_plan(client,archive,plan,state,store,approved_plan_id=plan['plan_id'])
+        assert result['status']=='verified'
+        ids={cid:v['destination_chat_id'] for cid,v in state['conversations'].items()}
+        cid=archive.conversations[0].id
+        state['conversations'][cid]['status']='unknown';store.save(state)
+        state=store.load(client.identity,sha)
+        plan=build_plan(client,archive,state,sha)
+        assert plan['counts']['recoveries']==1 and plan['counts']['imports']==0
+        result,state=execute_plan(client,archive,plan,state,store,approved_plan_id=plan['plan_id'])
+        assert result['status']=='verified'
+        assert ids=={cid:v['destination_chat_id'] for cid,v in state['conversations'].items()}
+        folder=state['folders']['dates']['folder_id']
+        rows=client.request('GET','/api/v1/chats/folder/'+folder+'/list?sort_by=updated_at&sort_dir=desc')
+        assert [v['id'] for v in rows]==[ids[archive.conversations[1].id],ids[archive.conversations[0].id]]
+        audit=audit_archive(client,archive,state,sha);assert audit['status']=='passed'
+        plan=build_plan(client,archive,store.load(client.identity,sha),sha)
+        assert plan['counts']['imports']==plan['counts']['create_folders']==0
+        fd=os.open(store.path.with_name('acceptance-audit.json'),os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
+        with os.fdopen(fd,'w') as stream:json.dump(audit,stream,indent=2)
+    finally:client.close()

@@ -10,9 +10,18 @@ from .manifest import now, revision
 from .verification import inspect_chat
 
 
-def candidate_chats(archive, folder_map=None):
-    # Reuse the offline adapter rather than maintaining a second target format.
-    return OpenWebUICandidate(folder_map).chats(archive)
+def candidate_chats(archive, folder_map=None, manifest=None, fresh_ids=()):
+    # Only an exact match of the old envelope selects legacy timestamp semantics.
+    # Never mutate checkpoint fingerprints or silently accept any other change.
+    chats = OpenWebUICandidate(folder_map).chats(archive)
+    for chat in chats:
+        old = (manifest or {}).get('conversations', {}).get(chat['id'])
+        if old and chat['id'] not in fresh_ids and payload_fingerprint(chat) != old.get('payload_fingerprint'):
+            legacy = {k: v for k, v in chat.items() if k not in {'created_at', 'updated_at'}}
+            if payload_fingerprint(legacy) == old.get('payload_fingerprint'):
+                chat.clear()
+                chat.update(legacy)
+    return chats
 
 
 def payload_fingerprint(chat):
@@ -98,7 +107,7 @@ def build_plan(client: MigrationClient, archive, manifest, source_fingerprint, *
         folder_ops.append(op)
     folder_map = {o['project_id']: o['folder_id'] for o in folder_ops if o['action'] == 'reuse'}
     creating_projects = {o['project_id'] for o in folder_ops if o['action'] == 'create'}
-    supported = {c['id']: c for c in candidate_chats(archive, folder_map)}
+    supported = {c['id']: c for c in candidate_chats(archive, folder_map, manifest, reimport)}
     conversation_ops = []
     for conversation in archive.conversations:
         cid = conversation.id
@@ -216,7 +225,7 @@ def execute_plan(client: MigrationClient, archive, plan, manifest, store, *, app
                 progress({'stage': 'folder_mapping', 'project_id': pid})
                 folder_map[pid] = folder['id']
                 report['folders'].append({'project_id': pid, 'folder_id': folder['id'], 'status': 'verified', 'action': op['action']})
-            chats = {c['id']: c for c in candidate_chats(archive, folder_map)}
+            chats = {c['id']: c for c in candidate_chats(archive, folder_map, manifest, {o['conversation_id'] for o in plan['conversations'] if o['reimport']})}
             pending = []
             for op in plan['conversations']:
                 cid = op['conversation_id']

@@ -25,6 +25,9 @@ def inspect_chat(client, expected, chat_id):
     check('id', chat_id, actual.get('id'))
     check('user_id', client.user_id, actual.get('user_id'))
     check('folder_id', expected.get('folder_id'), actual.get('folder_id'))
+    for key in ('created_at', 'updated_at'):
+        if key in expected:
+            check(key, expected[key], actual.get(key))
     chat = actual.get('chat')
     wanted = expected['chat']
     if not isinstance(chat, dict) or not isinstance(chat.get('history'), dict):
